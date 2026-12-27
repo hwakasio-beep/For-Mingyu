@@ -1,0 +1,22 @@
+{
+  "name": "@for-mingyu/g2-english",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Even G2 workplace small-talk English flashcard & wingman MVP (576x288 monochrome display)",
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "validate:data": "python3 scripts/validate-dataset.py",
+    "test": "npm run validate:data && npm run typecheck"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
