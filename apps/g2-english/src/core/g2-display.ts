@@ -9,12 +9,30 @@
 export const G2_DISPLAY = {
   WIDTH: 576,
   HEIGHT: 288,
-  PADDING_X: 28,
-  PADDING_Y: 22,
+  PADDING_X: 24,
+  PADDING_Y: 18,
   MAX_EXPRESSION_LINES: 2,
   MAX_CHARS_PER_LINE: 34,
   HEADER_HEIGHT: 34,
   FOOTER_HEIGHT: 34,
+} as const;
+
+/**
+ * Font sizes tuned for the 576x288 waveguide display.
+ * Header/footer/nuance are bumped from the initial 12/11/15px draft so
+ * supporting text stays legible at a glance.
+ */
+export const G2_TYPOGRAPHY = {
+  HEADER: 14,
+  FOOTER: 13,
+  EXPRESSION_FOCUS: 28,
+  EXPRESSION_COMPARE: 25,
+  NUANCE: 16,
+  STIFF: 14,
+  STIFF_TAG: 11,
+  STANDBY_TITLE: 16,
+  STANDBY_HINT: 13,
+  EMPTY_STATE: 15,
 } as const;
 
 export const G2_PALETTE = {

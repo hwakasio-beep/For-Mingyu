@@ -43,7 +43,7 @@
       "naturalExpression": "Easing into Monday okay?",
       "koreanNuance": "월요일 아침, 부담 없이 적응 잘하고 있냐는 가벼운 안부",
       "situation": "월요일 오전 엘리베이터나 책상 앞",
-      "followUp": "I'm still waiting for my coffee to kick in.",
+      "followUp": "[상대] I'm still waiting for my coffee to kick in.",
       "level": "B2"
     },
     {
@@ -54,7 +54,7 @@
       "naturalExpression": "Feeling rested after the weekend?",
       "koreanNuance": "주말 지나고 컨디션 괜찮냐고 친근하게 묻는 말",
       "situation": "월요일 첫 회의 시작 전",
-      "followUp": "Mostly, yeah—ready for a chill week.",
+      "followUp": "[상대] Mostly, yeah—ready for a chill week.",
       "level": "B1"
     },
     {
@@ -65,7 +65,7 @@
       "naturalExpression": "Got a packed day ahead?",
       "koreanNuance": "오늘 일정이 많이 빡빡한지 자연스럽게 확인",
       "situation": "오전 데일리 체크인 전",
-      "followUp": "Just back-to-back calls until three.",
+      "followUp": "[상대] Just back-to-back calls until three.",
       "level": "B2"
     },
     {
@@ -76,7 +76,7 @@
       "naturalExpression": "How's your week shaping up?",
       "koreanNuance": "이번 주 전체 흐름이 어떤지 편하게 묻는 표현",
       "situation": "주 초 동료와 마주쳤을 때",
-      "followUp": "Pretty steady so far. How about yours?",
+      "followUp": "[상대] Pretty steady so far. How about yours?",
       "level": "B2"
     },
     {
@@ -87,7 +87,7 @@
       "naturalExpression": "Rough commute this morning?",
       "koreanNuance": "출근길 막혔거나 힘들었는지 공감하며 말 걸기",
       "situation": "늦게 들어오거나 지쳐 보이는 동료에게",
-      "followUp": "Yeah, the subway was delayed ten minutes.",
+      "followUp": "[상대] Yeah, the subway was delayed ten minutes.",
       "level": "B1"
     },
     {
@@ -95,10 +95,10 @@
       "category": "monday-checkin",
       "categoryLabelKo": "월요일·안부",
       "stiffExpression": "It is nice to see you again.",
-      "naturalExpression": "Good catching up again!",
-      "koreanNuance": "오랜만에 혹은 며칠 만에 봐서 반갑다는 담백한 표현",
+      "naturalExpression": "Good to see you back!",
+      "koreanNuance": "휴가·출장에서 돌아온 동료에게 '돌아와서 반가워'라고 건네는 인사",
       "situation": "휴가나 출장 복귀한 동료와 인사할 때",
-      "followUp": "Same here! Hope the trip went smoothly.",
+      "followUp": "[상대] Thanks! It's good to be back.",
       "level": "B1"
     },
     {
@@ -109,7 +109,7 @@
       "naturalExpression": "Hope you're feeling more yourself.",
       "koreanNuance": "아팠다가 돌아온 동료에게 따뜻하게 안부 전하기",
       "situation": "병가 후 복귀한 동료에게",
-      "followUp": "Much better, thanks for checking in.",
+      "followUp": "[상대] Much better, thanks for checking in.",
       "level": "B2"
     },
     {
@@ -117,10 +117,10 @@
       "category": "monday-checkin",
       "categoryLabelKo": "월요일·안부",
       "stiffExpression": "Today is very cold outside.",
-      "naturalExpression": "Brisk one out there today, huh?",
-      "koreanNuance": "날씨 얘기로 자연스럽게 대화를 여는 원어민식 멘트",
+      "naturalExpression": "Chilly morning out there, huh?",
+      "koreanNuance": "추운 아침 날씨를 화제로 자연스럽게 대화를 여는 표현",
       "situation": "아침 출근 직후 로비에서",
-      "followUp": "Definitely—glad I grabbed a thicker jacket.",
+      "followUp": "[상대] Definitely—glad I grabbed a thicker jacket.",
       "level": "B2"
     },
     {
@@ -131,7 +131,7 @@
       "naturalExpression": "Feels like a big week ahead.",
       "koreanNuance": "이번 주 바쁠 것 같다는 가벼운 공감 표현",
       "situation": "월요일 오전 팀원들과 티타임 중",
-      "followUp": "One step at a time—we'll get through it.",
+      "followUp": "[상대] One step at a time—we'll get through it.",
       "level": "B1"
     },
     {
@@ -142,7 +142,7 @@
       "naturalExpression": "How's the morning treating you?",
       "koreanNuance": "오늘 오전 컨디션과 분위기가 어떤지 재치 있게 묻기",
       "situation": "오전 10시쯤 동료 자리 옆을 지나갈 때",
-      "followUp": "Not bad at all—just grabbing a quick tea.",
+      "followUp": "[상대] Not bad at all—just grabbing a quick tea.",
       "level": "B2"
     },
     {
@@ -153,7 +153,7 @@
       "naturalExpression": "Up for a quick coffee run?",
       "koreanNuance": "잠깐 커피 사러 같이 가자고 부담 없이 제안할 때",
       "situation": "오후 집중력이 떨어질 때",
-      "followUp": "Count me in. Give me two minutes.",
+      "followUp": "[상대] Count me in. Give me two minutes.",
       "level": "B1"
     },
     {
@@ -164,7 +164,7 @@
       "naturalExpression": "Any lunch plans today?",
       "koreanNuance": "점심 약속 있는지, 같이 먹을 수 있는지 떠보는 표현",
       "situation": "오전 11시 반쯤 메신저나 복도에서",
-      "followUp": "Nothing locked in yet. Thinking of noodles.",
+      "followUp": "[상대] Nothing locked in yet. Thinking of noodles.",
       "level": "B1"
     },
     {
@@ -175,7 +175,7 @@
       "naturalExpression": "What are you in the mood for?",
       "koreanNuance": "오늘 어떤 메뉴가 당기는지 자연스럽게 묻는 말",
       "situation": "점심 메뉴를 함께 고를 때",
-      "followUp": "Something light—maybe a salad or soup.",
+      "followUp": "[상대] Something light—maybe a salad or soup.",
       "level": "B1"
     },
     {
@@ -186,7 +186,7 @@
       "naturalExpression": "This brew really hits the spot.",
       "koreanNuance": "지금 이 타이밍에 커피 맛이 딱 좋다는 리액션",
       "situation": "새로 오픈한 카페나 탕비실 커피를 마실 때",
-      "followUp": "Right? I needed that boost.",
+      "followUp": "[상대] Right? I needed that boost.",
       "level": "B2"
     },
     {
@@ -197,7 +197,7 @@
       "naturalExpression": "Running on iced coffee today.",
       "koreanNuance": "오늘 커피 힘으로 버티고 있다는 위트 있는 표현",
       "situation": "바쁜 오후 커피를 들고 복도에서 마주쳤을 때",
-      "followUp": "Same—this is already cup number two.",
+      "followUp": "[상대] Same—this is already cup number two.",
       "level": "B2"
     },
     {
@@ -208,7 +208,7 @@
       "naturalExpression": "Mind if I join you?",
       "koreanNuance": "식당이나 라운지에서 동석해도 될지 공손하고 편하게 묻기",
       "situation": "구내식당이나 카페에서 동료가 혼자 있을 때",
-      "followUp": "Not at all, grab a seat!",
+      "followUp": "[상대] Not at all, grab a seat!",
       "level": "B1"
     },
     {
@@ -217,9 +217,9 @@
       "categoryLabelKo": "점심·커피",
       "stiffExpression": "I ate too much food.",
       "naturalExpression": "I'm officially in a food coma.",
-      "koreanNuance": "점심 너무 든든히 먹어서 식곤증 온다는 가벼운 농담",
+      "koreanNuance": "점심 먹고 식곤증 온다는 농담. 친한 동료끼리 쓰는 캐주얼한 표현",
       "situation": "점심 먹고 사무실로 돌아올 때",
-      "followUp": "Let's take a quick walk around the block.",
+      "followUp": "[상대] Let's take a quick walk around the block.",
       "level": "B2"
     },
     {
@@ -230,7 +230,7 @@
       "naturalExpression": "This place never misses.",
       "koreanNuance": "여기 음식은 올 때마다 실패가 없다는 극찬",
       "situation": "자주 가는 단골 식당에서 식사 중",
-      "followUp": "Totally—their lunch set is unbeatable.",
+      "followUp": "[상대] Totally—their lunch set is unbeatable.",
       "level": "B2"
     },
     {
@@ -241,7 +241,7 @@
       "naturalExpression": "Want me to grab you anything?",
       "koreanNuance": "내가 가는 김에 네 것도 사 올까? 하는 다정한 말",
       "situation": "혼자 편의점이나 카페 다녀오기 전",
-      "followUp": "No, I'm good—appreciate you asking!",
+      "followUp": "[상대] No, I'm good—appreciate you asking!",
       "level": "B1"
     },
     {
@@ -252,7 +252,7 @@
       "naturalExpression": "Good excuse for a five-minute break.",
       "koreanNuance": "잠깐 쉬어가기 딱 좋다는 가볍고 긍정적인 뉘앙스",
       "situation": "긴 회의가 끝난 직후 커피 머신 앞에서",
-      "followUp": "Seriously, my brain needs a reset.",
+      "followUp": "[상대] Seriously, my brain needs a reset.",
       "level": "B2"
     },
     {
@@ -263,7 +263,7 @@
       "naturalExpression": "Get up to anything fun?",
       "koreanNuance": "주말에 재밌는 거 했어? 하고 캐주얼하게 묻는 말",
       "situation": "월요일 아침 스몰토크의 정석",
-      "followUp": "Kept it low-key—just cooked and rested.",
+      "followUp": "[상대] Kept it low-key—just cooked and rested.",
       "level": "B2"
     },
     {
@@ -274,7 +274,7 @@
       "naturalExpression": "I had a pretty low-key weekend.",
       "koreanNuance": "무리하지 않고 집에서 편히 쉬었다는 자연스러운 표현",
       "situation": "주말 근황 질문에 답할 때",
-      "followUp": "Honestly, those are the best kind.",
+      "followUp": "[상대] Honestly, those are the best kind.",
       "level": "B2"
     },
     {
@@ -285,7 +285,7 @@
       "naturalExpression": "Anything exciting lined up?",
       "koreanNuance": "다가오는 주말에 기대되는 계획이 있는지 묻기",
       "situation": "목요일~금요일 오후 가벼운 대화",
-      "followUp": "Going hiking if the weather holds up.",
+      "followUp": "[상대] Going hiking if the weather holds up.",
       "level": "B2"
     },
     {
@@ -296,7 +296,7 @@
       "naturalExpression": "Watching anything good lately?",
       "koreanNuance": "요즘 챙겨보는 드라마나 영상이 있는지 묻는 말",
       "situation": "점심시간이나 회식 없는 저녁 티타임",
-      "followUp": "I just started a new thriller last night.",
+      "followUp": "[상대] I just started a new thriller last night.",
       "level": "B1"
     },
     {
@@ -307,7 +307,7 @@
       "naturalExpression": "I've been really into that lately.",
       "koreanNuance": "요즘 거기에 푹 빠져 지낸다는 생동감 있는 표현",
       "situation": "러닝·베이킹·사진 등 취미를 공유할 때",
-      "followUp": "How did you end up getting started?",
+      "followUp": "[상대] How did you end up getting started?",
       "level": "B1"
     },
     {
@@ -318,7 +318,7 @@
       "naturalExpression": "Trying to squeeze in a few runs.",
       "koreanNuance": "바쁜 와중에도 틈내서 운동하려고 노력 중이라는 말",
       "situation": "건강이나 퇴근 후 루틴 이야기를 할 때",
-      "followUp": "Morning runs or after work?",
+      "followUp": "[상대] Morning runs or after work?",
       "level": "B2"
     },
     {
@@ -329,7 +329,7 @@
       "naturalExpression": "Sounds like a solid weekend.",
       "koreanNuance": "주말 알차게 잘 보냈네! 하고 공감해 주는 표현",
       "situation": "동료가 주말 이야기를 마쳤을 때",
-      "followUp": "Yeah, it went by way too fast though.",
+      "followUp": "[상대] Yeah, it went by way too fast though.",
       "level": "B1"
     },
     {
@@ -340,7 +340,7 @@
       "naturalExpression": "Did you manage to get away?",
       "koreanNuance": "휴가 때 어딘가 다녀올 여유가 있었는지 묻기",
       "situation": "연휴가 끝난 다음 날",
-      "followUp": "Just a quick weekend drive to the coast.",
+      "followUp": "[상대] Just a quick weekend drive to the coast.",
       "level": "B2"
     },
     {
@@ -351,7 +351,7 @@
       "naturalExpression": "Got any go-to spots around here?",
       "koreanNuance": "동네나 회사 근처 단골 맛집이 있는지 물어보기",
       "situation": "새로운 동네나 취미 모임 이야기를 할 때",
-      "followUp": "Oh, there's a great ramen place two blocks over.",
+      "followUp": "[상대] Oh, there's a great ramen place two blocks over.",
       "level": "B2"
     },
     {
@@ -362,7 +362,7 @@
       "naturalExpression": "Glad we're on the home stretch.",
       "koreanNuance": "이제 주말이 코앞이라 다행이라는 공감 표현",
       "situation": "금요일 오후 Slack이나 휴게실에서",
-      "followUp": "Almost there—enjoy the weekend!",
+      "followUp": "[상대] Almost there—enjoy the weekend!",
       "level": "B2"
     },
     {
@@ -373,7 +373,7 @@
       "naturalExpression": "You nailed it in there.",
       "koreanNuance": "방금 발표나 미팅 정말 완벽하게 해냈다는 칭찬",
       "situation": "발표나 클라이언트 콜 직후",
-      "followUp": "Thanks! That means a lot.",
+      "followUp": "[상대] Thanks! That means a lot.",
       "level": "B2"
     },
     {
@@ -384,7 +384,7 @@
       "naturalExpression": "Appreciate you jumping on that.",
       "koreanNuance": "바로 나서서 도와줘서 진짜 고맙다는 직장인 표현",
       "situation": "급한 이슈를 동료가 빨리 도와줬을 때",
-      "followUp": "Anytime—happy to help.",
+      "followUp": "[상대] Anytime—happy to help.",
       "level": "B2"
     },
     {
@@ -395,7 +395,7 @@
       "naturalExpression": "That's a really sharp point.",
       "koreanNuance": "아이디어가 예리하고 정확하다는 세련된 칭찬",
       "situation": "브레인스토밍이나 회의 중",
-      "followUp": "Let's definitely factor that into the draft.",
+      "followUp": "[나] Let's definitely factor that into the draft.",
       "level": "B2"
     },
     {
@@ -406,7 +406,7 @@
       "naturalExpression": "Couldn't agree more.",
       "koreanNuance": "격하게 공감한다는 짧고 힘 있는 리액션",
       "situation": "동료의 의견에 즉시 호응할 때",
-      "followUp": "Feels like the cleanest path forward.",
+      "followUp": "[나] Feels like the cleanest path forward.",
       "level": "B1"
     },
     {
@@ -415,9 +415,9 @@
       "categoryLabelKo": "칭찬·리액션",
       "stiffExpression": "Oh, that is very surprising.",
       "naturalExpression": "No way—that's wild!",
-      "koreanNuance": "뜻밖의 이야기에 친근하게 놀라는 리액션",
+      "koreanNuance": "뜻밖의 일에 놀랄 때 쓰는 리액션. 편한 동료에게 권장, 격식 있는 자리엔 \"That's surprising!\"",
       "situation": "동료가 의외의 에피소드를 들려줄 때",
-      "followUp": "How did that even happen?",
+      "followUp": "[나] How did that even happen?",
       "level": "B1"
     },
     {
@@ -428,7 +428,7 @@
       "naturalExpression": "That sounds like a lot to juggle.",
       "koreanNuance": "동시에 처리할 게 많아서 힘들겠다는 공감 표현",
       "situation": "여러 프로젝트로 바쁜 동료의 고충을 들을 때",
-      "followUp": "Let me know if anything can wait until next week.",
+      "followUp": "[나] Let me know if anything can wait until next week.",
       "level": "B2"
     },
     {
@@ -437,9 +437,9 @@
       "categoryLabelKo": "칭찬·리액션",
       "stiffExpression": "Your clothes look very nice today.",
       "naturalExpression": "Love that jacket on you.",
-      "koreanNuance": "부담스럽지 않고 센스 있게 스타일을 칭찬하는 법",
+      "koreanNuance": "옷차림 칭찬은 친밀도·회사 분위기에 맞게. 가까운 동료에게만 가볍게",
       "situation": "아침 인사나 휴게실에서 마주쳤을 때",
-      "followUp": "Oh thanks! Just picked it up last weekend.",
+      "followUp": "[상대] Oh thanks! Just picked it up last weekend.",
       "level": "B1"
     },
     {
@@ -450,7 +450,7 @@
       "naturalExpression": "That makes way more sense now.",
       "koreanNuance": "설명 덕분에 단번에 이해됐다는 기분 좋은 피드백",
       "situation": "복잡한 내용을 동료가 쉽게 풀어줬을 때",
-      "followUp": "Glad that cleared things up!",
+      "followUp": "[상대] Glad that cleared things up!",
       "level": "B1"
     },
     {
@@ -461,7 +461,7 @@
       "naturalExpression": "Okay, that's hilarious.",
       "koreanNuance": "진짜 웃기네! 하며 자연스럽게 웃으며 받는 말",
       "situation": "가벼운 농담이나 에피소드를 들었을 때",
-      "followUp": "You definitely can't make that up.",
+      "followUp": "[나] You definitely can't make that up.",
       "level": "B1"
     },
     {
@@ -472,7 +472,7 @@
       "naturalExpression": "Huge win—well deserved!",
       "koreanNuance": "큰 성과 냈네, 노력한 보람 있다! 하는 응원 멘트",
       "situation": "프로젝트 론칭이나 좋은 소식을 들었을 때",
-      "followUp": "Thank you—we really pushed for this one.",
+      "followUp": "[상대] Thank you—we really pushed for this one.",
       "level": "B2"
     },
     {
@@ -483,7 +483,7 @@
       "naturalExpression": "I should hop onto my next call.",
       "koreanNuance": "다음 화상 회의 들어가 봐야 한다는 자연스러운 마무리",
       "situation": "미팅 직전 수다를 깔끔하게 끊을 때",
-      "followUp": "No worries—talk soon!",
+      "followUp": "[상대] No worries—talk soon!",
       "level": "B2"
     },
     {
@@ -494,7 +494,7 @@
       "naturalExpression": "I'll let you get back to it.",
       "koreanNuance": "상대 업무 방해 안 하게 배려하며 끝내는 정석 표현",
       "situation": "동료 자리에서 잠깐 얘기 나눈 뒤",
-      "followUp": "Thanks—catch you later!",
+      "followUp": "[상대] Thanks—catch you later!",
       "level": "B1"
     },
     {
@@ -505,7 +505,7 @@
       "naturalExpression": "Always good catching up.",
       "koreanNuance": "오늘도 얘기 나눠서 즐거웠다는 따뜻한 끝인사",
       "situation": "티타임이나 점심 식사를 마칠 때",
-      "followUp": "Totally! Let's do this again soon.",
+      "followUp": "[상대] Totally! Let's do this again soon.",
       "level": "B1"
     },
     {
@@ -516,7 +516,7 @@
       "naturalExpression": "Catch you around later today.",
       "koreanNuance": "오늘 중에 또 마주치면 인사하자는 가벼운 말",
       "situation": "오전 복도 스몰토크 후 각자 자리로 갈 때",
-      "followUp": "Sounds good—have a smooth morning.",
+      "followUp": "[상대] Sounds good—have a smooth morning.",
       "level": "B1"
     },
     {
@@ -527,7 +527,7 @@
       "naturalExpression": "Ping me if anything pops up.",
       "koreanNuance": "필요한 일 생기면 편하게 메신저 달라는 표현",
       "situation": "대화를 마치고 돌아서기 전",
-      "followUp": "Will do, thanks!",
+      "followUp": "[상대] Will do, thanks!",
       "level": "B2"
     },
     {
@@ -538,7 +538,7 @@
       "naturalExpression": "Hope the rest of the day flies.",
       "koreanNuance": "남은 하루도 순조롭게 휙 지나가길 바란다는 인사",
       "situation": "점심 먹고 헤어질 때",
-      "followUp": "You too—almost to the finish line.",
+      "followUp": "[상대] You too—almost to the finish line.",
       "level": "B2"
     },
     {
@@ -549,7 +549,7 @@
       "naturalExpression": "Let's pick this up over coffee.",
       "koreanNuance": "다음에 커피 한잔하면서 이어서 얘기하자는 약속",
       "situation": "시간이 부족해 이야기를 다 못 끝냈을 때",
-      "followUp": "Deal—sometime later this week?",
+      "followUp": "[상대] Deal—sometime later this week?",
       "level": "B2"
     },
     {
@@ -557,10 +557,10 @@
       "category": "wrapping-up",
       "categoryLabelKo": "대화 마무리",
       "stiffExpression": "I am going home now.",
-      "naturalExpression": "I'm gonna call it a day.",
+      "naturalExpression": "I'm going to call it a day.",
       "koreanNuance": "오늘 업무 마무리하고 퇴근한다는 자연스러운 말",
       "situation": "저녁 퇴근 인사할 때",
-      "followUp": "Have a good evening—see you tomorrow!",
+      "followUp": "[상대] Have a good evening—see you tomorrow!",
       "level": "B1"
     },
     {
@@ -571,7 +571,7 @@
       "naturalExpression": "Enjoy the weekend—get some rest!",
       "koreanNuance": "주말 푹 쉬고 잘 보내라는 다정한 금요일 인사",
       "situation": "금요일 퇴근 전 동료들과",
-      "followUp": "Same to you! See you Monday.",
+      "followUp": "[상대] Same to you! See you Monday.",
       "level": "B1"
     },
     {
@@ -579,10 +579,10 @@
       "category": "wrapping-up",
       "categoryLabelKo": "대화 마무리",
       "stiffExpression": "Thank you for spending time with me.",
-      "naturalExpression": "Thanks for the breather!",
-      "koreanNuance": "잠깐 숨 돌리고 얘기해서 좋았다는 친근한 마무리",
+      "naturalExpression": "Thanks for the break!",
+      "koreanNuance": "잠깐 쉬면서 얘기 나눠서 좋았다는 친근한 마무리",
       "situation": "바쁜 하루 중 짧은 휴식 대화를 마칠 때",
-      "followUp": "Right back at you—needed that too.",
+      "followUp": "[상대] Right back at you—needed that too.",
       "level": "B2"
     }
   ]

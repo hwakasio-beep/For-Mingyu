@@ -15,6 +15,9 @@ export type StateListener = (
  * Pure state machine for Even G2 flashcard interactions.
  * - Single tap: advance to the next card
  * - Double tap: close / dismiss (or reopen when tapped from standby)
+ *
+ * Gesture timing lives in the view: a single tap is debounced (~280ms) so a
+ * double tap cancels it and only toggles the display instead of advancing first.
  */
 export class FlashcardController {
   private readonly expressions: readonly SmallTalkExpression[];
