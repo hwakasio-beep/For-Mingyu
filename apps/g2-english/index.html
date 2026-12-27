@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Even G2 직장 스몰토크 플래시카드 (576×288 MVP)</title>
+  <title>Even G2 직장 스몰토크 — Flashcard &amp; Wingman (576×288)</title>
   <style>
     :root {
       --bg: #0f1113;
@@ -11,6 +11,7 @@
       --panel-border: #2a2f35;
       --g2-bg: #050705;
       --g2-border: #344234;
+      --g2-divider: #1b241b;
       --g2-text: #e8f5e6;
       --g2-sub: #9eb59c;
       --g2-muted: #627560;
@@ -22,15 +23,15 @@
     body {
       margin: 0;
       min-height: 100vh;
-      background: radial-gradient(circle at top, #181c20 0%, var(--bg) 60%);
+      background: radial-gradient(circle at top, #181c20 0%, var(--bg) 62%);
       color: var(--ui-text);
       font-family: ui-sans-serif, system-ui, -apple-system, 'Noto Sans KR', sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 28px 16px;
-      gap: 20px;
+      padding: 24px 16px;
+      gap: 16px;
     }
     .shell {
       width: 100%;
@@ -38,13 +39,13 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
+      gap: 14px;
     }
     .top-meta {
       width: 100%;
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       flex-wrap: wrap;
       gap: 8px;
     }
@@ -62,6 +63,29 @@
       border-radius: 999px;
       padding: 4px 10px;
     }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .mode-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ui-muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: rgba(185, 245, 176, 0.14);
+      color: var(--g2-accent);
+    }
     .categories {
       width: 100%;
       display: flex;
@@ -74,13 +98,11 @@
       border: 1px solid var(--panel-border);
       background: var(--panel);
       color: var(--ui-muted);
-      font-size: 13px;
-      padding: 6px 12px;
+      font-size: 12.5px;
+      padding: 5px 11px;
       border-radius: 999px;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
-    .cat-btn:hover { color: var(--ui-text); border-color: #46505a; }
     .cat-btn.active {
       color: var(--g2-accent);
       border-color: rgba(185, 245, 176, 0.55);
@@ -98,7 +120,7 @@
     .g2-screen {
       width: 576px;
       height: 288px;
-      padding: 18px 24px;
+      padding: 16px 24px;
       background: var(--g2-bg);
       color: var(--g2-text);
       border: 1px solid var(--g2-border);
@@ -108,9 +130,6 @@
       justify-content: space-between;
       cursor: pointer;
       user-select: none;
-      position: relative;
-      overflow: hidden;
-      touch-action: manipulation;
       box-shadow: inset 0 0 42px rgba(145, 255, 130, 0.03);
     }
     .g2-header {
@@ -119,47 +138,16 @@
       align-items: center;
       font-size: 14px;
       color: var(--g2-muted);
-      letter-spacing: 0.03em;
+      border-bottom: 1px solid var(--g2-divider);
+      padding-bottom: 6px;
     }
     .g2-main {
       flex: 1;
-      min-height: 0;
-      overflow: hidden;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 10px;
+      gap: 9px;
       padding: 6px 0;
-    }
-    .g2-stiff {
-      font-size: 14px;
-      color: var(--g2-muted);
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-    }
-    .g2-stiff .tag {
-      font-size: 11px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      border: 1px solid #2d382d;
-      border-radius: 4px;
-      padding: 1px 5px;
-      flex-shrink: 0;
-    }
-    .g2-stiff .text { text-decoration: line-through; }
-    .g2-expression {
-      font-size: 28px;
-      font-weight: 650;
-      line-height: 1.25;
-      letter-spacing: -0.015em;
-      color: var(--g2-text);
-    }
-    .g2-expression.compare { font-size: 25px; }
-    .g2-nuance {
-      font-size: 16px;
-      line-height: 1.35;
-      color: var(--g2-sub);
     }
     .g2-footer {
       display: flex;
@@ -167,9 +155,63 @@
       align-items: center;
       font-size: 13px;
       color: var(--g2-muted);
-      border-top: 1px solid #1b241b;
-      padding-top: 7px;
+      border-top: 1px solid var(--g2-divider);
+      padding-top: 6px;
     }
+    .g2-heard {
+      font-size: 14px;
+      color: var(--g2-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-hint-primary {
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--g2-accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-hint-secondary {
+      font-size: 25px;
+      font-weight: 500;
+      line-height: 1.15;
+      color: var(--g2-sub);
+      padding-left: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-nuance {
+      font-size: 16px;
+      line-height: 1.25;
+      color: var(--g2-sub);
+    }
+    .g2-nuance.indent {
+      padding-left: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-nuance.bright { color: var(--g2-text); }
+    .g2-nuance.muted { color: var(--g2-muted); }
+    .g2-stiff {
+      font-size: 14px;
+      color: var(--g2-muted);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .g2-stiff .text { text-decoration: line-through; }
+    .g2-expression {
+      font-size: 28px;
+      font-weight: 650;
+      line-height: 1.24;
+      color: var(--g2-text);
+    }
+    .g2-expression.compare { font-size: 24px; }
     .g2-standby {
       height: 100%;
       display: flex;
@@ -178,7 +220,6 @@
       justify-content: center;
       gap: 8px;
       color: var(--g2-muted);
-      text-align: center;
     }
     .controls {
       display: flex;
@@ -192,7 +233,7 @@
       background: var(--panel);
       color: var(--ui-text);
       font-size: 13px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 10px;
       cursor: pointer;
     }
@@ -201,23 +242,39 @@
       border-color: rgba(185, 245, 176, 0.45);
       color: var(--g2-accent);
     }
-    .detail-card {
+    .panel {
       width: 100%;
       background: var(--panel);
       border: 1px solid var(--panel-border);
       border-radius: 14px;
-      padding: 14px 18px;
+      padding: 14px 16px;
+      font-size: 13px;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .input-row input {
+      flex: 1;
+      background: #101316;
+      border: 1px solid #30373f;
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--ui-text);
+      font-size: 13px;
+    }
+    .detail-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
       gap: 12px;
-      font-size: 13px;
     }
     .detail-label {
       font-size: 11px;
       color: var(--ui-muted);
       margin-bottom: 4px;
-      letter-spacing: 0.03em;
     }
+    .hidden { display: none !important; }
     .hint-bar {
       font-size: 12px;
       color: var(--ui-muted);
@@ -228,34 +285,51 @@
 <body>
   <div class="shell">
     <div class="top-meta">
-      <h1>Even G2 직장 스몰토크 플래시카드</h1>
-      <span class="spec-badge">576 × 288 · Monochrome · 50 Cards</span>
+      <h1>Even G2 직장 스몰토크</h1>
+      <span class="spec-badge">576 × 288 · Phase 2 · SDK 0.0.16</span>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="앱 모드 선택">
+      <button class="mode-btn active" id="modeFlashcardBtn" type="button" role="tab">플래시카드 (50)</button>
+      <button class="mode-btn" id="modeWingmanBtn" type="button" role="tab">실시간 힌트 · Wingman (Mock STT)</button>
     </div>
 
     <div class="categories" id="categoryBar"></div>
 
     <div class="g2-frame">
-      <section
-        class="g2-screen"
-        id="g2Screen"
-        role="button"
-        tabindex="0"
-        aria-label="Even G2 576x288 flashcard display"
-      ></section>
+      <section class="g2-screen" id="g2Screen" role="button" tabindex="0" aria-label="Even G2 576x288 display"></section>
     </div>
 
-    <div class="controls">
+    <div class="controls" id="flashcardControls">
       <button class="ctrl-btn" id="prevBtn" type="button">← 이전 카드</button>
-      <button class="ctrl-btn primary" id="nextBtn" type="button">Single Tap · 다음 카드 →</button>
+      <button class="ctrl-btn primary" id="nextBtn" type="button">탭 · 다음 카드 →</button>
       <button class="ctrl-btn" id="compareBtn" type="button">비교 모드 (C)</button>
       <button class="ctrl-btn" id="nuanceBtn" type="button">뉘앙스 숨기기 (N)</button>
-      <button class="ctrl-btn" id="closeBtn" type="button">Double Tap · 닫기 (Esc)</button>
+      <button class="ctrl-btn" id="closeBtn" type="button">더블탭 · 닫기 (Esc)</button>
     </div>
 
-    <div class="detail-card" id="detailCard"></div>
+    <div class="controls hidden" id="wingmanControls">
+      <button class="ctrl-btn primary" id="mockPlayBtn" type="button">Mock 시나리오 재생</button>
+      <button class="ctrl-btn" id="mockNextBtn" type="button">다음 발화 테스트</button>
+      <button class="ctrl-btn" id="nextHintBtn" type="button">탭 · 다음 힌트 세트</button>
+      <button class="ctrl-btn" id="wingmanCloseBtn" type="button">더블탭 · 닫기 (Esc)</button>
+    </div>
+
+    <div class="panel" id="detailPanel"></div>
+
+    <div class="panel hidden" id="wingmanPanel">
+      <div class="detail-label">Mock STT 직접 발화 테스트 (API 키 불필요 · en/ko 코드스위칭 지원)</div>
+      <div class="input-row">
+        <input id="customUtterance" type="text" placeholder="예: How was your weekend? 또는 오늘 점심 Any lunch plans?" />
+        <button class="ctrl-btn primary" id="sendUtteranceBtn" type="button">힌트 추천</button>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:var(--ui-muted);" id="byokStatus">
+        추천 엔진: 로컬 키워드 매칭 + 50개 표현 데이터셋 (BYOK API 키 미설정 · 저장소 커밋 0건)
+      </div>
+    </div>
 
     <div class="hint-bar">
-      단축키: 클릭 / Space / → 다음 카드 · ← 이전 카드 · 더블클릭 / Esc 닫기·복귀 · C 비교 토글 · N 뉘앙스 토글 · API 키 미포함(BYOK)
+      280ms 더블탭 디바운스 · 10px 초과 드래그 무시 · 단축키: Space/→ 다음 · Esc 닫기/복귀 · C 비교 · N 뉘앙스
     </div>
   </div>
 
@@ -305,7 +379,7 @@
       "naturalExpression": "Easing into Monday okay?",
       "koreanNuance": "월요일 아침, 부담 없이 적응 잘하고 있냐는 가벼운 안부",
       "situation": "월요일 오전 엘리베이터나 책상 앞",
-      "followUp": "[상대] I'm still waiting for my coffee to kick in.",
+      "followUp": "I'm still waiting for my coffee to kick in.",
       "level": "B2"
     },
     {
@@ -316,7 +390,7 @@
       "naturalExpression": "Feeling rested after the weekend?",
       "koreanNuance": "주말 지나고 컨디션 괜찮냐고 친근하게 묻는 말",
       "situation": "월요일 첫 회의 시작 전",
-      "followUp": "[상대] Mostly, yeah—ready for a chill week.",
+      "followUp": "Mostly, yeah—ready for a chill week.",
       "level": "B1"
     },
     {
@@ -327,7 +401,7 @@
       "naturalExpression": "Got a packed day ahead?",
       "koreanNuance": "오늘 일정이 많이 빡빡한지 자연스럽게 확인",
       "situation": "오전 데일리 체크인 전",
-      "followUp": "[상대] Just back-to-back calls until three.",
+      "followUp": "Just back-to-back calls until three.",
       "level": "B2"
     },
     {
@@ -338,7 +412,7 @@
       "naturalExpression": "How's your week shaping up?",
       "koreanNuance": "이번 주 전체 흐름이 어떤지 편하게 묻는 표현",
       "situation": "주 초 동료와 마주쳤을 때",
-      "followUp": "[상대] Pretty steady so far. How about yours?",
+      "followUp": "Pretty steady so far. How about yours?",
       "level": "B2"
     },
     {
@@ -349,7 +423,7 @@
       "naturalExpression": "Rough commute this morning?",
       "koreanNuance": "출근길 막혔거나 힘들었는지 공감하며 말 걸기",
       "situation": "늦게 들어오거나 지쳐 보이는 동료에게",
-      "followUp": "[상대] Yeah, the subway was delayed ten minutes.",
+      "followUp": "Yeah, the subway was delayed ten minutes.",
       "level": "B1"
     },
     {
@@ -357,10 +431,10 @@
       "category": "monday-checkin",
       "categoryLabelKo": "월요일·안부",
       "stiffExpression": "It is nice to see you again.",
-      "naturalExpression": "Good to see you back!",
-      "koreanNuance": "휴가·출장에서 돌아온 동료에게 '돌아와서 반가워'라고 건네는 인사",
+      "naturalExpression": "Good catching up again!",
+      "koreanNuance": "오랜만에 혹은 며칠 만에 봐서 반갑다는 담백한 표현",
       "situation": "휴가나 출장 복귀한 동료와 인사할 때",
-      "followUp": "[상대] Thanks! It's good to be back.",
+      "followUp": "Same here! Hope the trip went smoothly.",
       "level": "B1"
     },
     {
@@ -371,7 +445,7 @@
       "naturalExpression": "Hope you're feeling more yourself.",
       "koreanNuance": "아팠다가 돌아온 동료에게 따뜻하게 안부 전하기",
       "situation": "병가 후 복귀한 동료에게",
-      "followUp": "[상대] Much better, thanks for checking in.",
+      "followUp": "Much better, thanks for checking in.",
       "level": "B2"
     },
     {
@@ -379,10 +453,10 @@
       "category": "monday-checkin",
       "categoryLabelKo": "월요일·안부",
       "stiffExpression": "Today is very cold outside.",
-      "naturalExpression": "Chilly morning out there, huh?",
-      "koreanNuance": "추운 아침 날씨를 화제로 자연스럽게 대화를 여는 표현",
+      "naturalExpression": "Brisk one out there today, huh?",
+      "koreanNuance": "날씨 얘기로 자연스럽게 대화를 여는 원어민식 멘트",
       "situation": "아침 출근 직후 로비에서",
-      "followUp": "[상대] Definitely—glad I grabbed a thicker jacket.",
+      "followUp": "Definitely—glad I grabbed a thicker jacket.",
       "level": "B2"
     },
     {
@@ -393,7 +467,7 @@
       "naturalExpression": "Feels like a big week ahead.",
       "koreanNuance": "이번 주 바쁠 것 같다는 가벼운 공감 표현",
       "situation": "월요일 오전 팀원들과 티타임 중",
-      "followUp": "[상대] One step at a time—we'll get through it.",
+      "followUp": "One step at a time—we'll get through it.",
       "level": "B1"
     },
     {
@@ -404,7 +478,7 @@
       "naturalExpression": "How's the morning treating you?",
       "koreanNuance": "오늘 오전 컨디션과 분위기가 어떤지 재치 있게 묻기",
       "situation": "오전 10시쯤 동료 자리 옆을 지나갈 때",
-      "followUp": "[상대] Not bad at all—just grabbing a quick tea.",
+      "followUp": "Not bad at all—just grabbing a quick tea.",
       "level": "B2"
     },
     {
@@ -415,7 +489,7 @@
       "naturalExpression": "Up for a quick coffee run?",
       "koreanNuance": "잠깐 커피 사러 같이 가자고 부담 없이 제안할 때",
       "situation": "오후 집중력이 떨어질 때",
-      "followUp": "[상대] Count me in. Give me two minutes.",
+      "followUp": "Count me in. Give me two minutes.",
       "level": "B1"
     },
     {
@@ -426,7 +500,7 @@
       "naturalExpression": "Any lunch plans today?",
       "koreanNuance": "점심 약속 있는지, 같이 먹을 수 있는지 떠보는 표현",
       "situation": "오전 11시 반쯤 메신저나 복도에서",
-      "followUp": "[상대] Nothing locked in yet. Thinking of noodles.",
+      "followUp": "Nothing locked in yet. Thinking of noodles.",
       "level": "B1"
     },
     {
@@ -437,7 +511,7 @@
       "naturalExpression": "What are you in the mood for?",
       "koreanNuance": "오늘 어떤 메뉴가 당기는지 자연스럽게 묻는 말",
       "situation": "점심 메뉴를 함께 고를 때",
-      "followUp": "[상대] Something light—maybe a salad or soup.",
+      "followUp": "Something light—maybe a salad or soup.",
       "level": "B1"
     },
     {
@@ -448,7 +522,7 @@
       "naturalExpression": "This brew really hits the spot.",
       "koreanNuance": "지금 이 타이밍에 커피 맛이 딱 좋다는 리액션",
       "situation": "새로 오픈한 카페나 탕비실 커피를 마실 때",
-      "followUp": "[상대] Right? I needed that boost.",
+      "followUp": "Right? I needed that boost.",
       "level": "B2"
     },
     {
@@ -459,7 +533,7 @@
       "naturalExpression": "Running on iced coffee today.",
       "koreanNuance": "오늘 커피 힘으로 버티고 있다는 위트 있는 표현",
       "situation": "바쁜 오후 커피를 들고 복도에서 마주쳤을 때",
-      "followUp": "[상대] Same—this is already cup number two.",
+      "followUp": "Same—this is already cup number two.",
       "level": "B2"
     },
     {
@@ -470,7 +544,7 @@
       "naturalExpression": "Mind if I join you?",
       "koreanNuance": "식당이나 라운지에서 동석해도 될지 공손하고 편하게 묻기",
       "situation": "구내식당이나 카페에서 동료가 혼자 있을 때",
-      "followUp": "[상대] Not at all, grab a seat!",
+      "followUp": "Not at all, grab a seat!",
       "level": "B1"
     },
     {
@@ -479,9 +553,9 @@
       "categoryLabelKo": "점심·커피",
       "stiffExpression": "I ate too much food.",
       "naturalExpression": "I'm officially in a food coma.",
-      "koreanNuance": "점심 먹고 식곤증 온다는 농담. 친한 동료끼리 쓰는 캐주얼한 표현",
+      "koreanNuance": "점심 너무 든든히 먹어서 식곤증 온다는 가벼운 농담",
       "situation": "점심 먹고 사무실로 돌아올 때",
-      "followUp": "[상대] Let's take a quick walk around the block.",
+      "followUp": "Let's take a quick walk around the block.",
       "level": "B2"
     },
     {
@@ -492,7 +566,7 @@
       "naturalExpression": "This place never misses.",
       "koreanNuance": "여기 음식은 올 때마다 실패가 없다는 극찬",
       "situation": "자주 가는 단골 식당에서 식사 중",
-      "followUp": "[상대] Totally—their lunch set is unbeatable.",
+      "followUp": "Totally—their lunch set is unbeatable.",
       "level": "B2"
     },
     {
@@ -503,7 +577,7 @@
       "naturalExpression": "Want me to grab you anything?",
       "koreanNuance": "내가 가는 김에 네 것도 사 올까? 하는 다정한 말",
       "situation": "혼자 편의점이나 카페 다녀오기 전",
-      "followUp": "[상대] No, I'm good—appreciate you asking!",
+      "followUp": "No, I'm good—appreciate you asking!",
       "level": "B1"
     },
     {
@@ -514,7 +588,7 @@
       "naturalExpression": "Good excuse for a five-minute break.",
       "koreanNuance": "잠깐 쉬어가기 딱 좋다는 가볍고 긍정적인 뉘앙스",
       "situation": "긴 회의가 끝난 직후 커피 머신 앞에서",
-      "followUp": "[상대] Seriously, my brain needs a reset.",
+      "followUp": "Seriously, my brain needs a reset.",
       "level": "B2"
     },
     {
@@ -525,7 +599,7 @@
       "naturalExpression": "Get up to anything fun?",
       "koreanNuance": "주말에 재밌는 거 했어? 하고 캐주얼하게 묻는 말",
       "situation": "월요일 아침 스몰토크의 정석",
-      "followUp": "[상대] Kept it low-key—just cooked and rested.",
+      "followUp": "Kept it low-key—just cooked and rested.",
       "level": "B2"
     },
     {
@@ -536,7 +610,7 @@
       "naturalExpression": "I had a pretty low-key weekend.",
       "koreanNuance": "무리하지 않고 집에서 편히 쉬었다는 자연스러운 표현",
       "situation": "주말 근황 질문에 답할 때",
-      "followUp": "[상대] Honestly, those are the best kind.",
+      "followUp": "Honestly, those are the best kind.",
       "level": "B2"
     },
     {
@@ -547,7 +621,7 @@
       "naturalExpression": "Anything exciting lined up?",
       "koreanNuance": "다가오는 주말에 기대되는 계획이 있는지 묻기",
       "situation": "목요일~금요일 오후 가벼운 대화",
-      "followUp": "[상대] Going hiking if the weather holds up.",
+      "followUp": "Going hiking if the weather holds up.",
       "level": "B2"
     },
     {
@@ -558,7 +632,7 @@
       "naturalExpression": "Watching anything good lately?",
       "koreanNuance": "요즘 챙겨보는 드라마나 영상이 있는지 묻는 말",
       "situation": "점심시간이나 회식 없는 저녁 티타임",
-      "followUp": "[상대] I just started a new thriller last night.",
+      "followUp": "I just started a new thriller last night.",
       "level": "B1"
     },
     {
@@ -569,7 +643,7 @@
       "naturalExpression": "I've been really into that lately.",
       "koreanNuance": "요즘 거기에 푹 빠져 지낸다는 생동감 있는 표현",
       "situation": "러닝·베이킹·사진 등 취미를 공유할 때",
-      "followUp": "[상대] How did you end up getting started?",
+      "followUp": "How did you end up getting started?",
       "level": "B1"
     },
     {
@@ -580,7 +654,7 @@
       "naturalExpression": "Trying to squeeze in a few runs.",
       "koreanNuance": "바쁜 와중에도 틈내서 운동하려고 노력 중이라는 말",
       "situation": "건강이나 퇴근 후 루틴 이야기를 할 때",
-      "followUp": "[상대] Morning runs or after work?",
+      "followUp": "Morning runs or after work?",
       "level": "B2"
     },
     {
@@ -591,7 +665,7 @@
       "naturalExpression": "Sounds like a solid weekend.",
       "koreanNuance": "주말 알차게 잘 보냈네! 하고 공감해 주는 표현",
       "situation": "동료가 주말 이야기를 마쳤을 때",
-      "followUp": "[상대] Yeah, it went by way too fast though.",
+      "followUp": "Yeah, it went by way too fast though.",
       "level": "B1"
     },
     {
@@ -602,7 +676,7 @@
       "naturalExpression": "Did you manage to get away?",
       "koreanNuance": "휴가 때 어딘가 다녀올 여유가 있었는지 묻기",
       "situation": "연휴가 끝난 다음 날",
-      "followUp": "[상대] Just a quick weekend drive to the coast.",
+      "followUp": "Just a quick weekend drive to the coast.",
       "level": "B2"
     },
     {
@@ -613,7 +687,7 @@
       "naturalExpression": "Got any go-to spots around here?",
       "koreanNuance": "동네나 회사 근처 단골 맛집이 있는지 물어보기",
       "situation": "새로운 동네나 취미 모임 이야기를 할 때",
-      "followUp": "[상대] Oh, there's a great ramen place two blocks over.",
+      "followUp": "Oh, there's a great ramen place two blocks over.",
       "level": "B2"
     },
     {
@@ -624,7 +698,7 @@
       "naturalExpression": "Glad we're on the home stretch.",
       "koreanNuance": "이제 주말이 코앞이라 다행이라는 공감 표현",
       "situation": "금요일 오후 Slack이나 휴게실에서",
-      "followUp": "[상대] Almost there—enjoy the weekend!",
+      "followUp": "Almost there—enjoy the weekend!",
       "level": "B2"
     },
     {
@@ -635,7 +709,7 @@
       "naturalExpression": "You nailed it in there.",
       "koreanNuance": "방금 발표나 미팅 정말 완벽하게 해냈다는 칭찬",
       "situation": "발표나 클라이언트 콜 직후",
-      "followUp": "[상대] Thanks! That means a lot.",
+      "followUp": "Thanks! That means a lot.",
       "level": "B2"
     },
     {
@@ -646,7 +720,7 @@
       "naturalExpression": "Appreciate you jumping on that.",
       "koreanNuance": "바로 나서서 도와줘서 진짜 고맙다는 직장인 표현",
       "situation": "급한 이슈를 동료가 빨리 도와줬을 때",
-      "followUp": "[상대] Anytime—happy to help.",
+      "followUp": "Anytime—happy to help.",
       "level": "B2"
     },
     {
@@ -657,7 +731,7 @@
       "naturalExpression": "That's a really sharp point.",
       "koreanNuance": "아이디어가 예리하고 정확하다는 세련된 칭찬",
       "situation": "브레인스토밍이나 회의 중",
-      "followUp": "[나] Let's definitely factor that into the draft.",
+      "followUp": "Let's definitely factor that into the draft.",
       "level": "B2"
     },
     {
@@ -668,7 +742,7 @@
       "naturalExpression": "Couldn't agree more.",
       "koreanNuance": "격하게 공감한다는 짧고 힘 있는 리액션",
       "situation": "동료의 의견에 즉시 호응할 때",
-      "followUp": "[나] Feels like the cleanest path forward.",
+      "followUp": "Feels like the cleanest path forward.",
       "level": "B1"
     },
     {
@@ -677,9 +751,9 @@
       "categoryLabelKo": "칭찬·리액션",
       "stiffExpression": "Oh, that is very surprising.",
       "naturalExpression": "No way—that's wild!",
-      "koreanNuance": "뜻밖의 일에 놀랄 때 쓰는 리액션. 편한 동료에게 권장, 격식 있는 자리엔 \"That's surprising!\"",
+      "koreanNuance": "뜻밖의 이야기에 친근하게 놀라는 리액션",
       "situation": "동료가 의외의 에피소드를 들려줄 때",
-      "followUp": "[나] How did that even happen?",
+      "followUp": "How did that even happen?",
       "level": "B1"
     },
     {
@@ -690,7 +764,7 @@
       "naturalExpression": "That sounds like a lot to juggle.",
       "koreanNuance": "동시에 처리할 게 많아서 힘들겠다는 공감 표현",
       "situation": "여러 프로젝트로 바쁜 동료의 고충을 들을 때",
-      "followUp": "[나] Let me know if anything can wait until next week.",
+      "followUp": "Let me know if anything can wait until next week.",
       "level": "B2"
     },
     {
@@ -699,9 +773,9 @@
       "categoryLabelKo": "칭찬·리액션",
       "stiffExpression": "Your clothes look very nice today.",
       "naturalExpression": "Love that jacket on you.",
-      "koreanNuance": "옷차림 칭찬은 친밀도·회사 분위기에 맞게. 가까운 동료에게만 가볍게",
+      "koreanNuance": "부담스럽지 않고 센스 있게 스타일을 칭찬하는 법",
       "situation": "아침 인사나 휴게실에서 마주쳤을 때",
-      "followUp": "[상대] Oh thanks! Just picked it up last weekend.",
+      "followUp": "Oh thanks! Just picked it up last weekend.",
       "level": "B1"
     },
     {
@@ -712,7 +786,7 @@
       "naturalExpression": "That makes way more sense now.",
       "koreanNuance": "설명 덕분에 단번에 이해됐다는 기분 좋은 피드백",
       "situation": "복잡한 내용을 동료가 쉽게 풀어줬을 때",
-      "followUp": "[상대] Glad that cleared things up!",
+      "followUp": "Glad that cleared things up!",
       "level": "B1"
     },
     {
@@ -723,7 +797,7 @@
       "naturalExpression": "Okay, that's hilarious.",
       "koreanNuance": "진짜 웃기네! 하며 자연스럽게 웃으며 받는 말",
       "situation": "가벼운 농담이나 에피소드를 들었을 때",
-      "followUp": "[나] You definitely can't make that up.",
+      "followUp": "You definitely can't make that up.",
       "level": "B1"
     },
     {
@@ -734,7 +808,7 @@
       "naturalExpression": "Huge win—well deserved!",
       "koreanNuance": "큰 성과 냈네, 노력한 보람 있다! 하는 응원 멘트",
       "situation": "프로젝트 론칭이나 좋은 소식을 들었을 때",
-      "followUp": "[상대] Thank you—we really pushed for this one.",
+      "followUp": "Thank you—we really pushed for this one.",
       "level": "B2"
     },
     {
@@ -745,7 +819,7 @@
       "naturalExpression": "I should hop onto my next call.",
       "koreanNuance": "다음 화상 회의 들어가 봐야 한다는 자연스러운 마무리",
       "situation": "미팅 직전 수다를 깔끔하게 끊을 때",
-      "followUp": "[상대] No worries—talk soon!",
+      "followUp": "No worries—talk soon!",
       "level": "B2"
     },
     {
@@ -756,7 +830,7 @@
       "naturalExpression": "I'll let you get back to it.",
       "koreanNuance": "상대 업무 방해 안 하게 배려하며 끝내는 정석 표현",
       "situation": "동료 자리에서 잠깐 얘기 나눈 뒤",
-      "followUp": "[상대] Thanks—catch you later!",
+      "followUp": "Thanks—catch you later!",
       "level": "B1"
     },
     {
@@ -767,7 +841,7 @@
       "naturalExpression": "Always good catching up.",
       "koreanNuance": "오늘도 얘기 나눠서 즐거웠다는 따뜻한 끝인사",
       "situation": "티타임이나 점심 식사를 마칠 때",
-      "followUp": "[상대] Totally! Let's do this again soon.",
+      "followUp": "Totally! Let's do this again soon.",
       "level": "B1"
     },
     {
@@ -778,7 +852,7 @@
       "naturalExpression": "Catch you around later today.",
       "koreanNuance": "오늘 중에 또 마주치면 인사하자는 가벼운 말",
       "situation": "오전 복도 스몰토크 후 각자 자리로 갈 때",
-      "followUp": "[상대] Sounds good—have a smooth morning.",
+      "followUp": "Sounds good—have a smooth morning.",
       "level": "B1"
     },
     {
@@ -789,7 +863,7 @@
       "naturalExpression": "Ping me if anything pops up.",
       "koreanNuance": "필요한 일 생기면 편하게 메신저 달라는 표현",
       "situation": "대화를 마치고 돌아서기 전",
-      "followUp": "[상대] Will do, thanks!",
+      "followUp": "Will do, thanks!",
       "level": "B2"
     },
     {
@@ -800,7 +874,7 @@
       "naturalExpression": "Hope the rest of the day flies.",
       "koreanNuance": "남은 하루도 순조롭게 휙 지나가길 바란다는 인사",
       "situation": "점심 먹고 헤어질 때",
-      "followUp": "[상대] You too—almost to the finish line.",
+      "followUp": "You too—almost to the finish line.",
       "level": "B2"
     },
     {
@@ -811,7 +885,7 @@
       "naturalExpression": "Let's pick this up over coffee.",
       "koreanNuance": "다음에 커피 한잔하면서 이어서 얘기하자는 약속",
       "situation": "시간이 부족해 이야기를 다 못 끝냈을 때",
-      "followUp": "[상대] Deal—sometime later this week?",
+      "followUp": "Deal—sometime later this week?",
       "level": "B2"
     },
     {
@@ -819,10 +893,10 @@
       "category": "wrapping-up",
       "categoryLabelKo": "대화 마무리",
       "stiffExpression": "I am going home now.",
-      "naturalExpression": "I'm going to call it a day.",
+      "naturalExpression": "I'm gonna call it a day.",
       "koreanNuance": "오늘 업무 마무리하고 퇴근한다는 자연스러운 말",
       "situation": "저녁 퇴근 인사할 때",
-      "followUp": "[상대] Have a good evening—see you tomorrow!",
+      "followUp": "Have a good evening—see you tomorrow!",
       "level": "B1"
     },
     {
@@ -833,7 +907,7 @@
       "naturalExpression": "Enjoy the weekend—get some rest!",
       "koreanNuance": "주말 푹 쉬고 잘 보내라는 다정한 금요일 인사",
       "situation": "금요일 퇴근 전 동료들과",
-      "followUp": "[상대] Same to you! See you Monday.",
+      "followUp": "Same to you! See you Monday.",
       "level": "B1"
     },
     {
@@ -841,29 +915,115 @@
       "category": "wrapping-up",
       "categoryLabelKo": "대화 마무리",
       "stiffExpression": "Thank you for spending time with me.",
-      "naturalExpression": "Thanks for the break!",
-      "koreanNuance": "잠깐 쉬면서 얘기 나눠서 좋았다는 친근한 마무리",
+      "naturalExpression": "Thanks for the breather!",
+      "koreanNuance": "잠깐 숨 돌리고 얘기해서 좋았다는 친근한 마무리",
       "situation": "바쁜 하루 중 짧은 휴식 대화를 마칠 때",
-      "followUp": "[상대] Right back at you—needed that too.",
+      "followUp": "Right back at you—needed that too.",
       "level": "B2"
     }
   ]
 };
+    const DOUBLE_TAP_DEBOUNCE_MS = 280;
+    const DRAG_IGNORE_PX = 10;
+
+    const MOCK_SCENARIOS = [
+      "How was your weekend?",
+      "Want to grab a quick coffee before the meeting?",
+      "오늘 점심 Any lunch plans today?",
+      "Looks like you have a really busy week with the project.",
+      "Thanks for jumping on that presentation so quickly!",
+      "Pretty chilly weather this morning, huh?",
+      "I have to hop onto my next call soon—talk later!",
+    ];
+
+    const KEYWORD_RULES = [
+      {
+        keywords: ["weekend", "saturday", "sunday", "holiday", "주말", "휴일"],
+        categoryLabelKo: "안부/주말",
+        items: [
+          { expression: "Pretty good, thanks! How about you?", koreanNuance: "좋았어요, 고마워요! 너는?" },
+          { expression: "It was nice and relaxing. Yours?", koreanNuance: "편안하게 보냈어요. 너는?" },
+        ],
+      },
+      {
+        keywords: ["coffee", "cafe", "tea", "latte", "커피", "카페"],
+        categoryLabelKo: "점심·커피",
+        items: [
+          { expression: "Count me in! Give me two minutes.", koreanNuance: "저도 갈래요! 2분만 주세요." },
+          { expression: "Oh yes, I could really use a boost.", koreanNuance: "좋죠, 딱 카페인 필요했어요." },
+        ],
+      },
+      {
+        keywords: ["lunch", "eat", "food", "restaurant", "점심", "식사"],
+        categoryLabelKo: "점심·커피",
+        items: [
+          { expression: "Nothing locked in yet. Any ideas?", koreanNuance: "아직 정한 거 없어요. 생각난 곳 있어요?" },
+          { expression: "I'm down for whatever sounds good.", koreanNuance: "맛있는 거면 뭐든 좋아요." },
+        ],
+      },
+      {
+        keywords: ["busy", "project", "deadline", "meeting", "work", "프로젝트", "바쁨", "회의"],
+        categoryLabelKo: "월요일·안부",
+        items: [
+          { expression: "Yeah, it's been nonstop today!", koreanNuance: "네, 오늘 정신없이 바쁘네요!" },
+          { expression: "One step at a time—we'll get through.", koreanNuance: "하나씩 하다 보면 끝나겠죠." },
+        ],
+      },
+      {
+        keywords: ["weather", "cold", "chilly", "hot", "rain", "날씨", "추워"],
+        categoryLabelKo: "월요일·안부",
+        items: [
+          { expression: "Right? Glad I grabbed an extra layer.", koreanNuance: "그러게요, 겉옷 챙겨 오길 잘했어요." },
+          { expression: "Brisk one out there today, huh?", koreanNuance: "오늘 공기 꽤 쌀쌀하네요." },
+        ],
+      },
+      {
+        keywords: ["thanks", "thank", "appreciate", "presentation", "good job", "고마", "감사", "발표"],
+        categoryLabelKo: "칭찬·리액션",
+        items: [
+          { expression: "Anytime—happy to help!", koreanNuance: "언제든요, 도움이 돼서 다행이에요!" },
+          { expression: "Thanks! That means a lot.", koreanNuance: "고마워요, 그렇게 말해줘서 든든하네요." },
+        ],
+      },
+      {
+        keywords: ["later", "bye", "call", "hop", "see you", "마무리", "이따"],
+        categoryLabelKo: "대화 마무리",
+        items: [
+          { expression: "No worries—catch you later!", koreanNuance: "괜찮아요, 이따 다시 얘기해요!" },
+          { expression: "Always good catching up. Talk soon!", koreanNuance: "얘기 즐거웠어요, 곧 또 봐요!" },
+        ],
+      },
+    ];
 
     const state = {
+      appMode: "flashcard", // "flashcard" | "wingman"
       category: "all",
-      index: 0,
+      cardIndex: 0,
       isClosed: false,
       showNuance: true,
-      mode: "natural",
+      flashMode: "natural",
+      // Wingman state
+      mockIdx: 0,
+      mockTimer: null,
+      heardText: MOCK_SCENARIOS[0],
+      hintSets: [],
+      hintSetIndex: 0,
     };
 
-    const categoryBar = document.getElementById("categoryBar");
     const g2Screen = document.getElementById("g2Screen");
-    const detailCard = document.getElementById("detailCard");
+    const categoryBar = document.getElementById("categoryBar");
+    const flashcardControls = document.getElementById("flashcardControls");
+    const wingmanControls = document.getElementById("wingmanControls");
+    const detailPanel = document.getElementById("detailPanel");
+    const wingmanPanel = document.getElementById("wingmanPanel");
+    const modeFlashcardBtn = document.getElementById("modeFlashcardBtn");
+    const modeWingmanBtn = document.getElementById("modeWingmanBtn");
     const compareBtn = document.getElementById("compareBtn");
     const nuanceBtn = document.getElementById("nuanceBtn");
     const closeBtn = document.getElementById("closeBtn");
+    const wingmanCloseBtn = document.getElementById("wingmanCloseBtn");
+    const mockPlayBtn = document.getElementById("mockPlayBtn");
+    const customUtterance = document.getElementById("customUtterance");
 
     function escapeHtml(raw) {
       return String(raw)
@@ -872,6 +1032,21 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function summarize(text, maxChars = 34) {
+      const clean = String(text).replace(/\s+/g, " ").trim();
+      if (clean.length <= maxChars) return clean;
+      return clean.slice(0, maxChars - 1).trimEnd() + "…";
+    }
+
+    function extractEnglishCore(text) {
+      const hasKo = /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(text);
+      const hasEn = /[A-Za-z]/.test(text);
+      if (hasKo && hasEn) {
+        return text.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]+/g, " ").replace(/\s+/g, " ").trim() || text;
+      }
+      return text;
     }
 
     function wrapForG2(text, maxChars = 34, maxLines = 2) {
@@ -901,6 +1076,53 @@
       return lines;
     }
 
+    function buildHintSets(utterance) {
+      const core = extractEnglishCore(utterance).toLowerCase();
+      const fullLower = utterance.toLowerCase();
+      const sets = [];
+      const matched = KEYWORD_RULES.find((r) =>
+        r.keywords.some((kw) => core.includes(kw) || fullLower.includes(kw))
+      );
+      if (matched) {
+        sets.push({ categoryLabelKo: matched.categoryLabelKo, items: matched.items, source: "LOCAL" });
+      }
+      const tokens = core.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter((t) => t.length >= 2);
+      const scored = DATASET.expressions.map((expr) => {
+        const hay = (expr.naturalExpression + " " + expr.stiffExpression + " " + expr.situation).toLowerCase();
+        let score = 0;
+        if (matched && expr.categoryLabelKo === matched.categoryLabelKo) score += 3;
+        for (const t of tokens) if (hay.includes(t)) score += 2;
+        return { expr, score };
+      }).sort((a, b) => b.score - a.score);
+      if (scored.length >= 2) {
+        sets.push({
+          categoryLabelKo: scored[0].expr.categoryLabelKo,
+          items: [
+            { expression: scored[0].expr.naturalExpression, koreanNuance: scored[0].expr.koreanNuance },
+            { expression: scored[1].expr.naturalExpression, koreanNuance: scored[1].expr.koreanNuance },
+          ],
+          source: "LOCAL",
+        });
+      }
+      return sets;
+    }
+
+    function applyUtterance(text) {
+      state.heardText = text.trim() || MOCK_SCENARIOS[0];
+      state.hintSets = buildHintSets(state.heardText);
+      state.hintSetIndex = 0;
+      state.isClosed = false;
+      render();
+    }
+
+    function stopMockAuto() {
+      if (state.mockTimer) {
+        clearInterval(state.mockTimer);
+        state.mockTimer = null;
+      }
+      mockPlayBtn.textContent = "Mock 시나리오 재생";
+    }
+
     function getFiltered() {
       if (state.category === "all") return DATASET.expressions;
       return DATASET.expressions.filter((item) => item.category === state.category);
@@ -917,7 +1139,7 @@
       categoryBar.querySelectorAll(".cat-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.category = btn.getAttribute("data-cat");
-          state.index = 0;
+          state.cardIndex = 0;
           state.isClosed = false;
           render();
         });
@@ -925,163 +1147,210 @@
     }
 
     function render() {
-      renderCategories();
-      const list = getFiltered();
-      const card = list[state.index] || null;
-
-      compareBtn.textContent = state.mode === "compare" ? "집중 모드 (C)" : "비교 모드 (C)";
-      nuanceBtn.textContent = state.showNuance ? "뉘앙스 숨기기 (N)" : "뉘앙스 보기 (N)";
-      closeBtn.textContent = state.isClosed ? "Double Tap · 복귀 (Esc)" : "Double Tap · 닫기 (Esc)";
+      const isFlash = state.appMode === "flashcard";
+      modeFlashcardBtn.classList.toggle("active", isFlash);
+      modeWingmanBtn.classList.toggle("active", !isFlash);
+      categoryBar.classList.toggle("hidden", !isFlash);
+      flashcardControls.classList.toggle("hidden", !isFlash);
+      detailPanel.classList.toggle("hidden", !isFlash);
+      wingmanControls.classList.toggle("hidden", isFlash);
+      wingmanPanel.classList.toggle("hidden", isFlash);
 
       if (state.isClosed) {
         g2Screen.innerHTML = `
           <div class="g2-standby">
-            <div style="font-size:16px;letter-spacing:0.08em;">STANDBY · CLOSED</div>
-            <div style="font-size:13px;">Tap once or double-tap to resume</div>
+            <div style="font-size:15px;letter-spacing:0.06em;">STANDBY · CLOSED</div>
+            <div style="font-size:13px;">탭 또는 더블탭으로 다시 열기</div>
           </div>
         `;
-        detailCard.innerHTML = `<div><div class="detail-label">상태</div>대기 모드입니다. 안경 터치(클릭/Esc)로 플래시카드를 다시 열 수 있습니다.</div>`;
+        closeBtn.textContent = "더블탭 · 복귀 (Esc)";
+        wingmanCloseBtn.textContent = "더블탭 · 복귀 (Esc)";
         return;
       }
 
-      if (!card) return;
+      closeBtn.textContent = "더블탭 · 닫기 (Esc)";
+      wingmanCloseBtn.textContent = "더블탭 · 닫기 (Esc)";
 
-      const lines = wrapForG2(card.naturalExpression);
-      const exprHtml = lines.map((line) => `<div>${escapeHtml(line)}</div>`).join("");
-      const stiffHtml = state.mode === "compare"
-        ? `<div class="g2-stiff"><span class="tag">Stiff</span><span class="text">${escapeHtml(card.stiffExpression)}</span></div>`
-        : "";
-      const nuanceHtml = state.showNuance
-        ? `<div class="g2-nuance">${escapeHtml(card.koreanNuance)}</div>`
-        : "";
-
-      g2Screen.innerHTML = `
-        <header class="g2-header">
-          <span>${escapeHtml(card.categoryLabelKo)} · ${card.level}</span>
-          <span>${state.index + 1} / ${list.length}</span>
-        </header>
-        <main class="g2-main">
-          ${stiffHtml}
-          <div class="g2-expression ${state.mode === "compare" ? "compare" : ""}">${exprHtml}</div>
-          ${nuanceHtml}
-        </main>
-        <footer class="g2-footer">
-          <span>Tap: next · Dbl-tap: close</span>
-          <span>${state.mode === "compare" ? "COMPARE" : "FOCUS"}</span>
-        </footer>
-      `;
-
-      detailCard.innerHTML = `
-        <div>
-          <div class="detail-label">딱딱한 표현 (Before)</div>
-          <div>${escapeHtml(card.stiffExpression)}</div>
-        </div>
-        <div>
-          <div class="detail-label">추천 상황</div>
-          <div>${escapeHtml(card.situation)}</div>
-        </div>
-        <div>
-          <div class="detail-label">이어 말하기 (Follow-up · [나] 내가 / [상대] 동료)</div>
-          <div>${escapeHtml(card.followUp)}</div>
-        </div>
-      `;
+      if (isFlash) {
+        renderCategories();
+        const list = getFiltered();
+        const card = list[state.cardIndex] || null;
+        if (!card) return;
+        compareBtn.textContent = state.flashMode === "compare" ? "집중 모드 (C)" : "비교 모드 (C)";
+        nuanceBtn.textContent = state.showNuance ? "뉘앙스 숨기기 (N)" : "뉘앙스 보기 (N)";
+        const exprHtml = wrapForG2(card.naturalExpression).map((l) => `<div>${escapeHtml(l)}</div>`).join("");
+        const stiffHtml = state.flashMode === "compare"
+          ? `<div class="g2-stiff"><span class="text">${escapeHtml(card.stiffExpression)}</span></div>`
+          : "";
+        const nuanceHtml = state.showNuance
+          ? `<div class="g2-nuance">${escapeHtml(card.koreanNuance)}</div>`
+          : "";
+        g2Screen.innerHTML = `
+          <header class="g2-header">
+            <span>${escapeHtml(card.categoryLabelKo)} · ${card.level}</span>
+            <span>${state.cardIndex + 1} / ${list.length}</span>
+          </header>
+          <main class="g2-main">
+            ${stiffHtml}
+            <div class="g2-expression ${state.flashMode === "compare" ? "compare" : ""}">${exprHtml}</div>
+            ${nuanceHtml}
+          </main>
+          <footer class="g2-footer">
+            <span>탭: 다음 · 더블탭: 닫기</span>
+            <span>${state.flashMode === "compare" ? "COMPARE" : "FOCUS"}</span>
+          </footer>
+        `;
+        detailPanel.innerHTML = `
+          <div class="detail-grid">
+            <div><div class="detail-label">딱딱한 표현 (Before)</div><div>${escapeHtml(card.stiffExpression)}</div></div>
+            <div><div class="detail-label">추천 상황</div><div>${escapeHtml(card.situation)}</div></div>
+            <div><div class="detail-label">이어 말하기 (Follow-up)</div><div>${escapeHtml(card.followUp)}</div></div>
+          </div>
+        `;
+      } else {
+        const total = state.hintSets.length;
+        const set = state.hintSets[state.hintSetIndex] || state.hintSets[0];
+        if (!set) return;
+        const [p, s] = set.items;
+        g2Screen.innerHTML = `
+          <header class="g2-header">
+            <span>SMALL-TALK HINT · ${escapeHtml(set.categoryLabelKo)}</span>
+            <span>${state.hintSetIndex + 1} / ${total} [MOCK]</span>
+          </header>
+          <main class="g2-main">
+            <div class="g2-heard">"${escapeHtml(summarize(state.heardText, 34))}"</div>
+            <div>
+              <div class="g2-hint-primary">&gt; ${escapeHtml(summarize(p.expression, 36))}</div>
+              <div class="g2-nuance indent bright">${escapeHtml(summarize(p.koreanNuance, 28))}</div>
+            </div>
+            <div>
+              <div class="g2-hint-secondary">${escapeHtml(summarize(s.expression, 38))}</div>
+              <div class="g2-nuance indent muted">${escapeHtml(summarize(s.koreanNuance, 28))}</div>
+            </div>
+          </main>
+          <footer class="g2-footer">
+            <span>탭: 다음 힌트 · 더블탭: 닫기</span>
+            <span>${set.source}</span>
+          </footer>
+        `;
+      }
     }
 
-    function nextCard() {
-      const list = getFiltered();
+    function singleTapAction() {
       if (state.isClosed) {
         state.isClosed = false;
-      } else {
-        state.index = (state.index + 1) % list.length;
-      }
-      render();
-    }
-
-    function prevCard() {
-      const list = getFiltered();
-      state.isClosed = false;
-      state.index = (state.index - 1 + list.length) % list.length;
-      render();
-    }
-
-    // Tap / double-tap handling (mirrors src/ui/flashcard-view.ts):
-    // - A tap after a drag/scroll (>10px pointer movement) is ignored.
-    // - First tap waits 280ms; a second tap inside that window cancels it and
-    //   runs ONLY the double-tap toggle, so cards never advance before closing.
-    const SINGLE_TAP_DELAY_MS = 280;
-    const TAP_MOVE_TOLERANCE_PX = 10;
-    let singleTapTimer = null;
-    let pointerDown = null;
-    let pointerDragged = false;
-
-    g2Screen.addEventListener("pointerdown", (e) => {
-      pointerDown = { x: e.clientX, y: e.clientY };
-      pointerDragged = false;
-    });
-    g2Screen.addEventListener("pointermove", (e) => {
-      if (!pointerDown || pointerDragged) return;
-      const distance = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
-      if (distance > TAP_MOVE_TOLERANCE_PX) pointerDragged = true;
-    });
-    g2Screen.addEventListener("pointercancel", () => {
-      pointerDown = null;
-      pointerDragged = false;
-    });
-    g2Screen.addEventListener("click", (e) => {
-      const movedTooFar = pointerDown !== null &&
-        Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > TAP_MOVE_TOLERANCE_PX;
-      const wasDrag = pointerDragged || movedTooFar;
-      pointerDown = null;
-      pointerDragged = false;
-      if (wasDrag) return;
-
-      if (singleTapTimer) {
-        clearTimeout(singleTapTimer);
-        singleTapTimer = null;
-        state.isClosed = !state.isClosed;
         render();
         return;
       }
-      singleTapTimer = setTimeout(() => {
-        singleTapTimer = null;
-        nextCard();
-      }, SINGLE_TAP_DELAY_MS);
-    });
-    g2Screen.addEventListener("dblclick", (e) => e.preventDefault());
+      if (state.appMode === "flashcard") {
+        const list = getFiltered();
+        state.cardIndex = (state.cardIndex + 1) % list.length;
+      } else if (state.hintSets.length > 0) {
+        state.hintSetIndex = (state.hintSetIndex + 1) % state.hintSets.length;
+      }
+      render();
+    }
 
-    document.getElementById("prevBtn").addEventListener("click", prevCard);
-    document.getElementById("nextBtn").addEventListener("click", nextCard);
+    function doubleTapAction() {
+      state.isClosed = !state.isClosed;
+      render();
+    }
+
+    let downX = 0, downY = 0, ignoreTap = false, tapTimer = null;
+    g2Screen.addEventListener("pointerdown", (e) => {
+      downX = e.clientX; downY = e.clientY; ignoreTap = false;
+    });
+    g2Screen.addEventListener("pointerup", (e) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > DRAG_IGNORE_PX) ignoreTap = true;
+    });
+    g2Screen.addEventListener("click", () => {
+      if (ignoreTap) { ignoreTap = false; return; }
+      if (tapTimer) return;
+      tapTimer = setTimeout(() => { tapTimer = null; singleTapAction(); }, DOUBLE_TAP_DEBOUNCE_MS);
+    });
+    g2Screen.addEventListener("dblclick", (e) => {
+      e.preventDefault();
+      if (ignoreTap) { ignoreTap = false; return; }
+      if (tapTimer) { clearTimeout(tapTimer); tapTimer = null; }
+      doubleTapAction();
+    });
+
+    modeFlashcardBtn.addEventListener("click", () => {
+      stopMockAuto();
+      state.appMode = "flashcard";
+      state.isClosed = false;
+      render();
+    });
+    modeWingmanBtn.addEventListener("click", () => {
+      state.appMode = "wingman";
+      state.isClosed = false;
+      if (state.hintSets.length === 0) applyUtterance(state.heardText);
+      else render();
+    });
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      const list = getFiltered();
+      state.isClosed = false;
+      state.cardIndex = (state.cardIndex - 1 + list.length) % list.length;
+      render();
+    });
+    document.getElementById("nextBtn").addEventListener("click", singleTapAction);
+    document.getElementById("nextHintBtn").addEventListener("click", singleTapAction);
     compareBtn.addEventListener("click", () => {
-      state.mode = state.mode === "natural" ? "compare" : "natural";
+      state.flashMode = state.flashMode === "natural" ? "compare" : "natural";
       render();
     });
     nuanceBtn.addEventListener("click", () => {
       state.showNuance = !state.showNuance;
       render();
     });
-    closeBtn.addEventListener("click", () => {
-      state.isClosed = !state.isClosed;
-      render();
+    closeBtn.addEventListener("click", doubleTapAction);
+    wingmanCloseBtn.addEventListener("click", doubleTapAction);
+
+    document.getElementById("mockNextBtn").addEventListener("click", () => {
+      state.mockIdx = (state.mockIdx + 1) % MOCK_SCENARIOS.length;
+      applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+    });
+    mockPlayBtn.addEventListener("click", () => {
+      if (state.mockTimer) { stopMockAuto(); return; }
+      mockPlayBtn.textContent = "Mock 재생 중지";
+      applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+      state.mockTimer = setInterval(() => {
+        state.mockIdx = (state.mockIdx + 1) % MOCK_SCENARIOS.length;
+        applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+      }, 3500);
+    });
+    document.getElementById("sendUtteranceBtn").addEventListener("click", () => {
+      stopMockAuto();
+      applyUtterance(customUtterance.value);
+    });
+    customUtterance.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        stopMockAuto();
+        applyUtterance(customUtterance.value);
+      }
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowRight" || e.key === " ") {
-        e.preventDefault();
-        nextCard();
-      } else if (e.key === "ArrowLeft") {
-        prevCard();
-      } else if (e.key === "Escape") {
-        state.isClosed = !state.isClosed;
+      if (document.activeElement === customUtterance) return;
+      if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); singleTapAction(); }
+      else if (e.key === "ArrowLeft" && state.appMode === "flashcard") {
+        const list = getFiltered();
+        state.cardIndex = (state.cardIndex - 1 + list.length) % list.length;
         render();
-      } else if (e.key.toLowerCase() === "c") {
-        state.mode = state.mode === "natural" ? "compare" : "natural";
+      }
+      else if (e.key === "Escape") doubleTapAction();
+      else if (e.key.toLowerCase() === "c" && state.appMode === "flashcard") {
+        state.flashMode = state.flashMode === "natural" ? "compare" : "natural";
         render();
-      } else if (e.key.toLowerCase() === "n") {
+      }
+      else if (e.key.toLowerCase() === "n" && state.appMode === "flashcard") {
         state.showNuance = !state.showNuance;
         render();
       }
     });
 
+    state.hintSets = buildHintSets(state.heardText);
     render();
   </script>
 </body>

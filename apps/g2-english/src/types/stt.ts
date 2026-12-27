@@ -6,13 +6,18 @@
  * from user-provided BYOK local settings or environment variables.
  */
 
+import type { SmallTalkCategoryId } from "./smalltalk.js";
+
 export type SttLanguageMode = "en" | "ko" | "en-ko";
 
 export interface SttTranscriptEvent {
   text: string;
+  /** Extracted English core sentence when mixed en/ko code-switching occurs. */
+  englishCore?: string;
   isFinal: boolean;
   language: "en" | "ko" | "mixed";
   timestampMs: number;
+  source?: "live" | "mock";
 }
 
 export interface SttPluginConfig {
@@ -34,16 +39,20 @@ export interface ByokHintConfig {
   model: string;
   /** Provided by user at runtime (BYOK). Stored locally only. */
   apiKey: string;
+  endpointUrl?: string;
+  timeoutMs?: number;
 }
 
 export interface SmallTalkHintSuggestion {
   expression: string;
   koreanNuance: string;
+  category?: SmallTalkCategoryId;
+  categoryLabelKo?: string;
 }
 
 export interface SmallTalkHintProvider {
   suggestReplies(
     partnerUtterance: string,
-    config: ByokHintConfig
+    config?: ByokHintConfig
   ): Promise<SmallTalkHintSuggestion[]>;
 }

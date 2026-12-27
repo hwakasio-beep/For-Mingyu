@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate apps/g2-english/data/smalltalk-expressions.json and scan for hardcoded API keys."""
+"""Validate dataset (50 expressions), SDK pin (0.0.16), and scan for hardcoded API keys."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DATASET_PATH = ROOT / "data" / "smalltalk-expressions.json"
+PACKAGE_JSON_PATH = ROOT / "package.json"
 
 EXPECTED_COUNT = 50
+EXPECTED_SDK_VERSION = "0.0.16"
 EXPECTED_CATEGORIES = {
     "monday-checkin",
     "lunch-coffee",
@@ -41,6 +43,16 @@ SECRET_PATTERNS = [
     re.compile(r"AKIA[0-9A-Z]{16}"),
     re.compile(r"(?i)(api[_-]?key|secret|token)\s*[:=]\s*['\"][A-Za-z0-9_\-]{16,}['\"]"),
 ]
+
+
+def validate_package_pin() -> list[str]:
+    pkg = json.loads(PACKAGE_JSON_PATH.read_text(encoding="utf-8"))
+    version = pkg.get("dependencies", {}).get("@evenrealities/even_hub_sdk")
+    if version != EXPECTED_SDK_VERSION:
+        return [
+            f"@evenrealities/even_hub_sdk must be pinned to '{EXPECTED_SDK_VERSION}', got '{version}'."
+        ]
+    return []
 
 
 def validate_dataset() -> list[str]:
@@ -117,8 +129,16 @@ def scan_secrets() -> list[str]:
 
 
 def main() -> int:
+    pkg_errors = validate_package_pin()
     errors = validate_dataset()
     secret_hits = scan_secrets()
+
+    if pkg_errors:
+        print("SDK PIN CHECK FAILED:")
+        for err in pkg_errors:
+            print(f"  - {err}")
+    else:
+        print(f"SDK PIN CHECK PASSED: @evenrealities/even_hub_sdk == {EXPECTED_SDK_VERSION}")
 
     if errors:
         print("DATASET VALIDATION FAILED:")
@@ -134,7 +154,7 @@ def main() -> int:
     else:
         print("SECRET SCAN PASSED: zero hardcoded API keys or tokens detected.")
 
-    return 1 if (errors or secret_hits) else 0
+    return 1 if (pkg_errors or errors or secret_hits) else 0
 
 
 if __name__ == "__main__":
