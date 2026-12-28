@@ -173,6 +173,9 @@ export {
   type PcmChunkCallback,
 } from './audio/g2-mic-bridge.ts';
 
+// Version
+export { JAVIS_VERSION } from './version.ts';
+
 // Glasses Display Bridge
 export {
   G2GlassesDisplay,
@@ -180,13 +183,28 @@ export {
   G2_GLASSES_CONTAINER_NAME,
   G2_GLASSES_DEFAULT_MIN_INTERVAL_MS,
   G2_GLASSES_HEIGHT,
-  G2_GLASSES_MAX_LINES,
+  G2_GLASSES_LOWER_CONTAINER_ID,
+  G2_GLASSES_LOWER_CONTAINER_NAME,
+  G2_GLASSES_LOWER_TEXT_BRIGHTNESS,
+  G2_GLASSES_MAX_STARTUP_CHARS,
+  G2_GLASSES_MAX_UPGRADE_CHARS,
+  G2_GLASSES_SPLIT_LOWER_HEIGHT,
+  G2_GLASSES_SPLIT_UPPER_HEIGHT,
+  G2_GLASSES_TEXT_BRIGHTNESS,
+  G2_GLASSES_UPPER_CONTAINER_ID,
+  G2_GLASSES_UPPER_CONTAINER_NAME,
   G2_GLASSES_WIDTH,
+  buildG2RebuildPage,
   buildG2StartUpPage,
   buildG2TextUpgrade,
+  buildGlassesFrame,
   formatGlassesFrame,
+  normalizeGlassesFrame,
   type EvenAppGlassesBridgeLike,
   type G2GlassesDisplayOptions,
+  type G2GlassesFrame,
+  type G2GlassesFrameInput,
+  type G2GlassesLayout,
   type G2StartUpPagePayload,
   type G2TextContainerPayload,
   type G2TextUpgradePayload,

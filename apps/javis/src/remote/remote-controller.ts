@@ -1233,7 +1233,8 @@ export class PresentationScriptSession {
 
   public setScript(script: string): void {
     this._scriptText = script;
-    this._pages = paginateScript(script, G2_DISPLAY.PRESENTATION_CURRENT_LINES);
+    // v0.1.4: 4 complete sentences per page (never sliced / truncated).
+    this._pages = paginateScript(script, G2_DISPLAY.PRESENTATION_SENTENCES_PER_PAGE);
     this._allLines = this._pages.flat();
     this._pageStartIndices = [];
     let cursor = 0;
@@ -1299,11 +1300,6 @@ export class PresentationScriptSession {
     connectionStatus: ConnectionStatus = 'connected'
   ): PresentationDisplayState {
     const page = this._pages[this._currentPageIndex] ?? [];
-    const nextPage = this._pages[this._currentPageIndex + 1];
-    const previewLine =
-      page.length < G2_DISPLAY.PRESENTATION_CURRENT_LINES && nextPage && nextPage.length > 0
-        ? nextPage[0]
-        : null;
     const currentLineIndex = this._pageStartIndices[this._currentPageIndex] ?? 0;
 
     return {
@@ -1311,7 +1307,8 @@ export class PresentationScriptSession {
       scriptLines: this._allLines,
       currentLineIndex,
       pageLines: page,
-      previewLine,
+      // v0.1.4: no dim preview line — every page shows its 4 complete sentences.
+      previewLine: null,
       pageNumber: this._currentPageIndex + 1,
       totalPages: this._pages.length,
       connectionStatus,

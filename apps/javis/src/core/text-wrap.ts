@@ -237,72 +237,35 @@ export function splitLongSentenceIntoPages(
 }
 
 /**
- * Splits presentation script into pages at COMPLETE SENTENCE boundaries.
+ * Splits a presentation script into pages of COMPLETE sentences (v0.1.4).
  *
- * Layout rules (576×288 Even G2, default 3 current lines + 1 preview line):
- * - Sentences are wrapped and kept intact: a sentence never continues onto the
- *   next page.
- * - Normal pages hold up to `linesPerPage` (3) lines, packed from consecutive
- *   complete sentences. The 4th display line stays free as the dim preview of
- *   the next page.
- * - A single sentence that wraps to 4 lines (the full screen) gets its own
- *   4-line page intact, with no ellipsis and no preview line.
- * - A sentence longer than 4 lines is split only at a clause boundary (`,`, `;`,
- *   `—`), or — if one clause is still too long — by whole words, never in the
- *   middle of a word/phrase and never with `...` truncation.
+ * Rule set by the user: each presentation page shows EXACTLY 4 complete
+ * sentences — page 1 holds sentences 1–4, page 2 holds sentences 5–8, and the
+ * last page holds the remaining 1–4 sentences. Sentences are NEVER sliced,
+ * truncated, wrapped into fixed lines or ellipsized here; the Even G2
+ * container and the phone preview wrap them natively so all 4 sentences
+ * stay whole.
+ *
+ * Sentences are split with splitSentences() so abbreviations and decimals
+ * (Mr., Dr., U.S., 3.14 …) never create false page breaks.
+ *
+ * Returns `[[]]` when the script has no sentences.
  */
 export function paginateScript(
   script: string,
-  linesPerPage: number = G2_DISPLAY.PRESENTATION_CURRENT_LINES
+  sentencesPerPage: number = G2_DISPLAY.PRESENTATION_SENTENCES_PER_PAGE
 ): string[][] {
-  const budget = G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT;
+  const perPage = Number.isFinite(sentencesPerPage)
+    ? Math.max(1, Math.floor(sentencesPerPage))
+    : G2_DISPLAY.PRESENTATION_SENTENCES_PER_PAGE;
   const sentences = splitSentences(script);
-
   if (sentences.length === 0) {
     return [[]];
   }
 
-  const normalPageLines = Math.max(1, Math.floor(linesPerPage));
-  const fullScreenLines = normalPageLines + 1; // one long sentence may use the preview line
   const pages: string[][] = [];
-  let current: string[] = [];
-
-  const flush = (): void => {
-    if (current.length > 0) {
-      pages.push(current);
-      current = [];
-    }
-  };
-
-  const placeBlock = (lines: string[]): void => {
-    if (lines.length === 0) return;
-    if (lines.length > normalPageLines) {
-      // A full-screen sentence stays whole on its own page (no preview line).
-      flush();
-      pages.push(lines.slice(0, fullScreenLines));
-      return;
-    }
-    if (current.length + lines.length > normalPageLines) {
-      flush();
-    }
-    current.push(...lines);
-    if (current.length >= normalPageLines) {
-      flush();
-    }
-  };
-
-  for (const sentence of sentences) {
-    const wrapped = wrapText(sentence, { maxBudget: budget });
-    if (wrapped.length === 0) continue;
-    if (wrapped.length <= fullScreenLines) {
-      placeBlock(wrapped);
-      continue;
-    }
-    for (const block of splitLongSentenceIntoPages(sentence, fullScreenLines, budget)) {
-      placeBlock(block);
-    }
+  for (let i = 0; i < sentences.length; i += perPage) {
+    pages.push(sentences.slice(i, i + perPage));
   }
-
-  flush();
-  return pages.length > 0 ? pages : [[]];
+  return pages;
 }

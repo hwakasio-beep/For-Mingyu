@@ -45,6 +45,7 @@ function createNullDisplay(): G2GlassesDisplay {
 class MockGlassesBridge implements EvenAppGlassesBridgeLike {
   public createCalls: unknown[] = [];
   public upgradeCalls: unknown[] = [];
+  public rebuildCalls: unknown[] = [];
 
   public async createStartUpPageContainer(container: unknown): Promise<unknown> {
     this.createCalls.push(container);
@@ -53,6 +54,11 @@ class MockGlassesBridge implements EvenAppGlassesBridgeLike {
 
   public async textContainerUpgrade(container: unknown): Promise<unknown> {
     this.upgradeCalls.push(container);
+    return true;
+  }
+
+  public async rebuildPageContainer(container: unknown): Promise<unknown> {
+    this.rebuildCalls.push(container);
     return true;
   }
 }
@@ -145,35 +151,48 @@ test('companion-view: pushes presentation, Q&A overlay and conversation frames t
   assert.equal(startup.textObject[0].width, 576);
   assert.equal(startup.textObject[0].height, 288);
   assert.ok(startup.textObject[0].content.includes('Good morning team and welcome'));
+  // v0.1.4: page 1 holds the first 4 complete sentences of the 5-sentence sample
+  // (sentence 5 starts page 2).
+  assert.ok(startup.textObject[0].content.includes('crystal-clear waveguide readability.'));
+  assert.equal(startup.textObject[0].content.includes('Thank you for joining'), false);
   assert.equal(bridge.upgradeCalls.length, 0);
+  assert.equal(bridge.rebuildCalls.length, 0);
 
-  // Q&A overlay pushes the 2+2 Q/A frame.
+  // Q&A overlay switches to the v1.0.3 split layout (Q top container, A bottom container).
   await handle.getPresentationQaManager?.().handleTranscript({
     text: 'What is the resolution?',
     isFinal: true,
   });
-  await waitUntil(() => bridge.upgradeCalls.length === 1);
-  assert.equal(bridge.upgradeCalls.length, 1);
-  const qaFrame = toPlain(bridge.upgradeCalls[0]).content as string;
-  assert.ok(qaFrame.includes('Q. 해상도는 무엇인가요?'));
-  assert.ok(qaFrame.includes('A. It is 576 by 288.'));
-  assert.equal(qaFrame.split('\n').length, 4);
+  await waitUntil(() => bridge.rebuildCalls.length === 1);
+  assert.equal(bridge.rebuildCalls.length, 1);
+  const qaPage = toPlain(bridge.rebuildCalls[0]);
+  assert.equal(qaPage.containerTotalNum, 2);
+  assert.equal(qaPage.textObject[0].height, 120);
+  assert.equal(qaPage.textObject[1].height, 168);
+  const qaQuestion = qaPage.textObject[0].content as string;
+  const qaAnswer = qaPage.textObject[1].content as string;
+  assert.ok(qaQuestion.includes('Q. 해상도는 무엇인가요?'));
+  assert.ok(qaAnswer.includes('A. It is 576 by 288.'));
 
-  // Dismissing the overlay restores the same script page on the lens.
+  // Dismissing the overlay rebuilds the exact same 4-sentence script page on the lens.
   const btnNext = container.querySelector('#btnEyesFreeNext') as any;
   btnNext.on_click();
-  await waitUntil(() => bridge.upgradeCalls.length === 2);
-  assert.equal(bridge.upgradeCalls.length, 2);
-  const restoredFrame = toPlain(bridge.upgradeCalls[1]).content as string;
+  await waitUntil(() => bridge.rebuildCalls.length === 2);
+  assert.equal(bridge.rebuildCalls.length, 2);
+  const restoredPage = toPlain(bridge.rebuildCalls[1]);
+  assert.equal(restoredPage.containerTotalNum, 1);
+  const restoredFrame = restoredPage.textObject[0].content as string;
   assert.ok(restoredFrame.includes('Good morning team and welcome'));
+  assert.ok(restoredFrame.includes('crystal-clear waveguide readability.'));
 
-  // Switching to conversation mode pushes the conversation frame.
+  // Switching to conversation mode rebuilds as the two-container split (original top / Korean bottom).
   const btnConversation = container.querySelector('#btnModeConversation') as any;
   btnConversation.on_click();
-  await waitUntil(() => bridge.upgradeCalls.length === 3);
-  assert.equal(bridge.upgradeCalls.length, 3);
-  const convFrame = toPlain(bridge.upgradeCalls[2]).content as string;
-  assert.equal(convFrame.split('\n').length, 4);
+  await waitUntil(() => bridge.rebuildCalls.length === 3);
+  assert.equal(bridge.rebuildCalls.length, 3);
+  const convPage = toPlain(bridge.rebuildCalls[2]);
+  assert.equal(convPage.containerTotalNum, 2);
+  const convFrame = convPage.textObject[0].content as string;
   assert.ok(convFrame.includes('Waiting for partner speech...'));
 
   handle.dispose();

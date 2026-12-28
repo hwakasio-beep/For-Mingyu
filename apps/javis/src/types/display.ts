@@ -25,12 +25,13 @@ export interface PresentationDisplayState {
   scriptLines: string[];
   currentLineIndex: number;
   /**
-   * Sentence-paginated page lines (v0.1.3). When present these are the exact
-   * lines of the current page (1–3 lines, or 4 lines for one long sentence).
-   * `scriptLines`/`currentLineIndex` remain for backwards compatibility.
+   * Sentence-paginated page sentences (v0.1.4). When present these are the
+   * exact COMPLETE sentences of the current page (1–4 sentences, e.g. page 1 =
+   * sentences 1–4). `scriptLines`/`currentLineIndex` remain for backwards
+   * compatibility.
    */
   pageLines?: string[];
-  /** First line of the next page (dim preview), or null when the page is full. */
+  /** Kept for compatibility. v0.1.4 has no dim preview line (it is always null). */
   previewLine?: string | null;
   pageNumber?: number;
   totalPages?: number;
@@ -64,11 +65,11 @@ export type DisplayState = PresentationDisplayState | ConversationDisplayState;
 export interface PresentationNormalViewModel {
   type: 'presentation-normal';
   statusDot: StatusDot;
-  /** Current page lines: 3 bright lines normally, or 4 for one full-screen sentence. */
+  /** Current page: 1–4 COMPLETE sentences (never sliced, truncated or ellipsized). */
   currentLines: DisplayLine[];
-  /** Dim preview line of the next page; null when the page is full (4 lines). */
+  /** Always null in v0.1.4 (kept for compatibility; no dim preview line). */
   previewLine: DisplayLine | null;
-  /** Flattened 4 lines for direct rendering. */
+  /** Flattened lines: the same 1–4 complete sentences as currentLines. */
   totalLines: DisplayLine[];
   pageNumber: number;
   totalPages: number;
@@ -83,6 +84,10 @@ export interface PresentationQaViewModel {
   answerLines: DisplayLine[];
   /** Flattened visual lines for the 576×288 screen: exactly 4 lines (Q top, A bottom). */
   totalLines: DisplayLine[];
+  /** Full Korean question text (no prefix) for the native-wrapping G2 top container. */
+  questionFullText?: string;
+  /** Full English answer text (no prefix) for the native-wrapping G2 bottom container. */
+  answerFullText?: string;
 }
 
 export interface ConversationViewModel {
@@ -102,6 +107,10 @@ export interface ConversationViewModel {
   translationLines: DisplayLine[];
   /** Flattened visual lines for the 576×288 screen: exactly 4 lines. */
   totalLines: DisplayLine[];
+  /** Full original text (not line-clamped) for the G2 top container (native wrapping). */
+  originalFullText?: string;
+  /** Full translation text (pending/error placeholder included) for the G2 bottom container. */
+  translationFullText?: string;
 }
 
 export type DisplayViewModel =

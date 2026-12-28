@@ -44,6 +44,7 @@ import { G2GlassesDisplay } from '../display/g2-glasses-bridge.ts';
 import { GeminiApiClient } from '../gemini/gemini-client.ts';
 import { ConversationQaManager } from '../core/conversation-qa-manager.ts';
 import { PresentationQaManager } from '../core/presentation-qa-manager.ts';
+import { JAVIS_VERSION } from '../version.ts';
 
 /** Debounce for auto-saving API keys while typing/pasting (ms). */
 export const API_KEY_AUTOSAVE_DEBOUNCE_MS = 250;
@@ -389,8 +390,8 @@ export function mountCompanionView(
           <h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">JAVIS Companion</h1>
           <div style="font-size:12px;color:#929ca6;">Even G2 발표 &amp; 대화 어시스턴트 (576×288)</div>
         </div>
-        <div style="font-size:12px;background:#171a1d;border:1px solid #2a2f35;padding:4px 10px;border-radius:999px;color:#b9f5b0;">
-          Part 3/3 · Complete
+        <div id="appVersionBadge" style="font-size:14px;font-weight:800;background:#173a1a;border:1px solid #3e7a45;padding:6px 12px;border-radius:999px;color:#b9f5b0;letter-spacing:0.02em;">
+          v${JAVIS_VERSION}
         </div>
       </header>
 
@@ -1354,7 +1355,7 @@ export function mountCompanionView(
       };
       viewModel = renderDisplay(convState);
       previewMount.innerHTML = renderG2DisplayHtml(viewModel);
-      previewPageIndicator.textContent = `2+2 SLOTS`;
+      previewPageIndicator.textContent = `위 원문 · 아래 번역 (2분할 컨테이너)`;
     }
     glassesDisplay.update(viewModel);
   }
