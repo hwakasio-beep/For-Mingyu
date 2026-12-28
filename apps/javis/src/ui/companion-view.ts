@@ -1,0 +1,723 @@
+import {
+  AppMode,
+  DEFAULT_REMOTE_SENSITIVITY_MS,
+  RemoteSensitivityMs,
+  SttEngine,
+} from '../types/app-state.ts';
+import {
+  PageProMaxRemoteController,
+  PresentationScriptSession,
+} from '../remote/remote-controller.ts';
+import { loadApiKeys, saveApiKeys } from '../storage/local-keys.ts';
+import { renderDisplay } from '../core/display-model.ts';
+import {
+  SCRIPT_FILE_ACCEPT,
+  checkScriptFileMeta,
+  formatLoadedScriptStatus,
+  processScriptFile,
+} from '../core/script-loader.ts';
+import { renderG2DisplayHtml } from './g2-preview-view.ts';
+import type { ConversationDisplayState } from '../types/display.ts';
+
+const SAMPLE_PRESENTATION_SCRIPT = `Good morning team and welcome to the JAVIS presentation.
+Today we introduce our minimal display teleprompter for Even G2 smart glasses.
+With Page Pro Max remote integration, speaker paging is debounced with zero jitter.
+The 576x288 green OLED display guarantees zero overlap and crystal-clear waveguide readability.
+Thank you for joining our demonstration today.`;
+
+export interface CompanionViewHandle {
+  dispose: () => void;
+  getSttEngine: () => SttEngine;
+}
+
+export function mountCompanionView(container: HTMLElement): CompanionViewHandle {
+  let currentMode: AppMode = 'presentation';
+  let currentStt: SttEngine = 'soniox';
+  let currentSensitivity: RemoteSensitivityMs = DEFAULT_REMOTE_SENSITIVITY_MS;
+  let isRunningRealtime: boolean = false;
+
+  const scriptSession = new PresentationScriptSession(SAMPLE_PRESENTATION_SCRIPT);
+  const apiKeys = loadApiKeys();
+
+  // In-memory conversation state for layout modeling
+  const conversationState: ConversationDisplayState = {
+    mode: 'conversation',
+    rollingLines: [
+      { text: 'Waiting for partner speech...', tone: 'interim' },
+      { text: 'How was the quarterly planning session?', tone: 'final' },
+    ],
+    answerSlots: [
+      'It went very smoothly, roadmap approved.',
+      'We had great discussions on latency targets.',
+    ],
+    connectionStatus: 'disconnected',
+  };
+
+  const remoteController = new PageProMaxRemoteController({
+    sensitivityMs: currentSensitivity,
+    isEnabled: true,
+    onAction: (payload) => {
+      if (currentMode !== 'presentation') return;
+
+      if (payload.command === 'next') {
+        scriptSession.nextPage();
+      } else if (payload.command === 'prev') {
+        scriptSession.prevPage();
+      } else if (payload.command === 'stop') {
+        isRunningRealtime = false;
+      }
+      render();
+    },
+  });
+
+  // Attach global keyboard and wheel listeners for Page Pro Max
+  remoteController.attachDomListeners();
+
+  container.innerHTML = `
+    <div class="javis-companion" style="
+      width: 100%;
+      max-width: 680px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      color: #e6eaee;
+    ">
+      <!-- Top Title -->
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <div>
+          <h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;">JAVIS Companion</h1>
+          <div style="font-size:12px;color:#929ca6;">Even G2 발표 &amp; 대화 어시스턴트 (576×288)</div>
+        </div>
+        <div style="font-size:12px;background:#171a1d;border:1px solid #2a2f35;padding:4px 10px;border-radius:999px;color:#b9f5b0;">
+          Part 1/3 · UI &amp; Remote
+        </div>
+      </header>
+
+      <!-- G2 576x288 Live Display Preview -->
+      <section style="
+        background: #0b0d0e;
+        border: 1px solid #23282d;
+        border-radius: 18px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+      ">
+        <div style="width:100%;display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;font-size:12px;color:#929ca6;">
+          <span>EVEN G2 OLED DISPLAY PREVIEW (576 × 288)</span>
+          <span id="previewPageIndicator">P. 1 / 2</span>
+        </div>
+        <div style="max-width:100%;overflow-x:auto;" id="g2PreviewMount"></div>
+      </section>
+
+      <!-- Mode Toggle -->
+      <div style="
+        display: flex;
+        background: #171a1d;
+        border: 1px solid #2a2f35;
+        border-radius: 12px;
+        padding: 4px;
+        gap: 6px;
+      ">
+        <button id="btnModePresentation" type="button" style="
+          flex: 1;
+          padding: 10px 14px;
+          border: 0;
+          border-radius: 8px;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          background: rgba(185, 245, 176, 0.16);
+          color: #b9f5b0;
+        ">
+          발표 모드 (Presentation)
+        </button>
+        <button id="btnModeConversation" type="button" style="
+          flex: 1;
+          padding: 10px 14px;
+          border: 0;
+          border-radius: 8px;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+          background: transparent;
+          color: #929ca6;
+        ">
+          대화 모드 (Conversation)
+        </button>
+      </div>
+
+      <!-- Realtime Start/Stop (Largest Button on Screen) -->
+      <button id="btnStartRealtime" type="button" style="
+        width: 100%;
+        min-height: 60px;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        border-radius: 14px;
+        border: 1px solid #b9f5b0;
+        background: linear-gradient(180deg, #1f3622 0%, #0e1e10 100%);
+        color: #b9f5b0;
+        cursor: pointer;
+        box-shadow: 0 4px 20px rgba(185, 245, 176, 0.22);
+        transition: transform 0.1s ease, filter 0.15s ease;
+      ">
+        ▶ 실시간 시작
+      </button>
+
+      <!-- Presentation Eyes-Free 2-Zone Remote (Presentation Only) -->
+      <section id="eyesFreeRemotePanel" style="
+        background: #171a1d;
+        border: 1px solid #2a2f35;
+        border-radius: 16px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      ">
+        <div style="font-size:13px;font-weight:600;color:#e6eaee;">
+          아이즈프리 2존 리모컨 (발표 전용 · 보지 않고 탭)
+        </div>
+        <div style="display:flex;gap:12px;min-height:160px;">
+          <button id="btnEyesFreePrev" type="button" style="
+            flex: 1;
+            border-radius: 14px;
+            border: 2px solid #344234;
+            background: #101511;
+            color: #e8f5e6;
+            font-size: 22px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            touch-action: manipulation;
+          ">
+            <span>←</span>
+            <span style="font-size:14px;font-weight:600;color:#89a887;">이전 (Prev)</span>
+          </button>
+          <button id="btnEyesFreeNext" type="button" style="
+            flex: 1;
+            border-radius: 14px;
+            border: 2px solid #4a634a;
+            background: #142217;
+            color: #b9f5b0;
+            font-size: 22px;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            touch-action: manipulation;
+          ">
+            <span>→</span>
+            <span style="font-size:14px;font-weight:600;color:#b9f5b0;">다음 (Next)</span>
+          </button>
+        </div>
+        <button id="btnEyesFreeStop" type="button" style="
+          width: 100%;
+          padding: 12px;
+          border-radius: 10px;
+          border: 1px solid #3a2525;
+          background: #201313;
+          color: #fca5a5;
+          font-size: 14px;
+          font-weight: 600;
+          cursor: pointer;
+        ">
+          ■ 중지 (Stop)
+        </button>
+      </section>
+
+      <!-- Script Paste Box (Presentation Only) -->
+      <section id="scriptPastePanel" style="
+        background: #171a1d;
+        border: 1px solid #2a2f35;
+        border-radius: 16px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      ">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <label for="scriptPasteArea" style="flex:1;min-width:0;font-size:13px;font-weight:600;color:#e6eaee;">
+            대본 붙여넣기 (영문 34~38자 기준 3줄+1줄 자동 페이지 분할)
+          </label>
+          <button id="btnLoadScriptFile" type="button" style="
+            flex-shrink: 0;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid #30373f;
+            background: #101316;
+            color: #b9f5b0;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.2;
+            cursor: pointer;
+            white-space: nowrap;
+          ">
+            📄 파일 불러오기
+          </button>
+          <input id="scriptFileInput" type="file" accept="${SCRIPT_FILE_ACCEPT}" style="display:none;" />
+        </div>
+        <div id="scriptFileStatus" role="status" aria-live="polite" style="
+          display: none;
+          font-size: 12px;
+          line-height: 1.3;
+          color: #b9f5b0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        "></div>
+        <textarea id="scriptPasteArea" rows="5" style="
+          width: 100%;
+          box-sizing: border-box;
+          background: #101316;
+          border: 1px solid #30373f;
+          border-radius: 8px;
+          padding: 10px;
+          color: #e6eaee;
+          font-family: inherit;
+          font-size: 13px;
+          line-height: 1.4;
+          resize: vertical;
+        " placeholder="발표 대본을 여기에 붙여넣으세요..."></textarea>
+      </section>
+
+      <!-- Conversation Info Notice (Conversation Only) -->
+      <section id="conversationInfoPanel" style="
+        display: none;
+        background: #171a1d;
+        border: 1px solid #2a2f35;
+        border-radius: 16px;
+        padding: 16px;
+        flex-direction: column;
+        gap: 8px;
+        font-size: 13px;
+        color: #929ca6;
+        line-height: 1.5;
+      ">
+        <div style="font-weight:600;color:#e6eaee;">대화 모드 (en/ja/zh ↔ ko)</div>
+        <div>
+          대화 모드에서는 Page Pro Max 원격 리모컨 입력이 비활성화되며 오동작을 0건으로 방지합니다.<br/>
+          (2줄 롤링 STT 스트리밍 및 Gemini 실시간 추천 답변 생성은 Part 2/3·3/3에서 연결됩니다)
+        </div>
+      </section>
+
+      <!-- Settings Area: Sensitivity, STT engine, API keys -->
+      <section style="
+        background: #14171a;
+        border: 1px solid #262b31;
+        border-radius: 16px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      ">
+        <div style="font-size:13px;font-weight:600;color:#e6eaee;">설정 (Settings)</div>
+
+        <!-- Page Pro Max Sensitivity Selector (180 / 280 / 420 ms) -->
+        <div>
+          <div style="font-size:12px;color:#929ca6;margin-bottom:6px;">
+            Page Pro Max 감도 (디바운스 쿨다운)
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="btnSens180" type="button" class="sens-btn" style="
+              flex: 1;
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-weight: 600;
+              border: 1px solid #30373f;
+              background: #171a1d;
+              color: #929ca6;
+              cursor: pointer;
+            ">
+              민감 180ms
+            </button>
+            <button id="btnSens280" type="button" class="sens-btn active" style="
+              flex: 1;
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-weight: 600;
+              border: 1px solid #b9f5b0;
+              background: rgba(185, 245, 176, 0.12);
+              color: #b9f5b0;
+              cursor: pointer;
+            ">
+              보통 280ms (기본)
+            </button>
+            <button id="btnSens420" type="button" class="sens-btn" style="
+              flex: 1;
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-weight: 600;
+              border: 1px solid #30373f;
+              background: #171a1d;
+              color: #929ca6;
+              cursor: pointer;
+            ">
+              둔감 420ms
+            </button>
+          </div>
+        </div>
+
+        <!-- STT Engine Toggle -->
+        <div>
+          <div style="font-size:12px;color:#929ca6;margin-bottom:6px;">STT 엔진 선택</div>
+          <div style="display:flex;gap:6px;">
+            <button id="btnSttSoniox" type="button" style="
+              flex: 1;
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-weight: 600;
+              border: 1px solid #b9f5b0;
+              background: rgba(185, 245, 176, 0.12);
+              color: #b9f5b0;
+              cursor: pointer;
+            ">
+              Soniox (권장)
+            </button>
+            <button id="btnSttDeepgram" type="button" style="
+              flex: 1;
+              padding: 6px 10px;
+              border-radius: 8px;
+              font-size: 12px;
+              font-weight: 600;
+              border: 1px solid #30373f;
+              background: #171a1d;
+              color: #929ca6;
+              cursor: pointer;
+            ">
+              Deepgram
+            </button>
+          </div>
+        </div>
+
+        <!-- 3 API Key Inputs -->
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12px;color:#929ca6;">
+            API 키 설정 (폰 로컬 localStorage에만 저장 · 비밀값 절대 커밋 금지)
+          </div>
+          <div>
+            <label style="font-size:11px;color:#929ca6;display:block;margin-bottom:2px;" for="keySoniox">Soniox API Key</label>
+            <input id="keySoniox" type="password" autocomplete="off" placeholder="Soniox API Key 입력" style="
+              width: 100%;
+              box-sizing: border-box;
+              background: #101316;
+              border: 1px solid #30373f;
+              border-radius: 6px;
+              padding: 6px 10px;
+              color: #e6eaee;
+              font-size: 12px;
+            " />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#929ca6;display:block;margin-bottom:2px;" for="keyDeepgram">Deepgram API Key</label>
+            <input id="keyDeepgram" type="password" autocomplete="off" placeholder="Deepgram API Key 입력" style="
+              width: 100%;
+              box-sizing: border-box;
+              background: #101316;
+              border: 1px solid #30373f;
+              border-radius: 6px;
+              padding: 6px 10px;
+              color: #e6eaee;
+              font-size: 12px;
+            " />
+          </div>
+          <div>
+            <label style="font-size:11px;color:#929ca6;display:block;margin-bottom:2px;" for="keyGemini">Gemini API Key</label>
+            <input id="keyGemini" type="password" autocomplete="off" placeholder="Gemini API Key 입력" style="
+              width: 100%;
+              box-sizing: border-box;
+              background: #101316;
+              border: 1px solid #30373f;
+              border-radius: 6px;
+              padding: 6px 10px;
+              color: #e6eaee;
+              font-size: 12px;
+            " />
+          </div>
+        </div>
+      </section>
+
+      <!-- Footer Hints -->
+      <footer style="font-size:12px;color:#929ca6;text-align:center;line-height:1.5;">
+        Page Pro Max 휠/페이지키 1틱=1페이지 · repeat 무시 · 볼륨키 hook은 WebView 특성상 best-effort 제공
+      </footer>
+    </div>
+  `;
+
+  // DOM references
+  const previewMount = container.querySelector('#g2PreviewMount') as HTMLElement;
+  const previewPageIndicator = container.querySelector('#previewPageIndicator') as HTMLElement;
+  const btnModePresentation = container.querySelector('#btnModePresentation') as HTMLButtonElement;
+  const btnModeConversation = container.querySelector('#btnModeConversation') as HTMLButtonElement;
+  const btnStartRealtime = container.querySelector('#btnStartRealtime') as HTMLButtonElement;
+  const eyesFreeRemotePanel = container.querySelector('#eyesFreeRemotePanel') as HTMLElement;
+  const scriptPastePanel = container.querySelector('#scriptPastePanel') as HTMLElement;
+  const scriptPasteArea = container.querySelector('#scriptPasteArea') as HTMLTextAreaElement;
+  const btnLoadScriptFile = container.querySelector('#btnLoadScriptFile') as HTMLButtonElement;
+  const scriptFileInput = container.querySelector('#scriptFileInput') as HTMLInputElement;
+  const scriptFileStatus = container.querySelector('#scriptFileStatus') as HTMLElement;
+  const conversationInfoPanel = container.querySelector('#conversationInfoPanel') as HTMLElement;
+  const btnEyesFreePrev = container.querySelector('#btnEyesFreePrev') as HTMLButtonElement;
+  const btnEyesFreeNext = container.querySelector('#btnEyesFreeNext') as HTMLButtonElement;
+  const btnEyesFreeStop = container.querySelector('#btnEyesFreeStop') as HTMLButtonElement;
+  const btnSens180 = container.querySelector('#btnSens180') as HTMLButtonElement;
+  const btnSens280 = container.querySelector('#btnSens280') as HTMLButtonElement;
+  const btnSens420 = container.querySelector('#btnSens420') as HTMLButtonElement;
+  const btnSttSoniox = container.querySelector('#btnSttSoniox') as HTMLButtonElement;
+  const btnSttDeepgram = container.querySelector('#btnSttDeepgram') as HTMLButtonElement;
+  const keySonioxInput = container.querySelector('#keySoniox') as HTMLInputElement;
+  const keyDeepgramInput = container.querySelector('#keyDeepgram') as HTMLInputElement;
+  const keyGeminiInput = container.querySelector('#keyGemini') as HTMLInputElement;
+
+  // Initialize input values
+  scriptPasteArea.value = SAMPLE_PRESENTATION_SCRIPT;
+  keySonioxInput.value = apiKeys.soniox;
+  keyDeepgramInput.value = apiKeys.deepgram;
+  keyGeminiInput.value = apiKeys.gemini;
+
+  function render(): void {
+    const isPresentation = currentMode === 'presentation';
+
+    // Update Mode Buttons
+    btnModePresentation.style.background = isPresentation ? 'rgba(185, 245, 176, 0.16)' : 'transparent';
+    btnModePresentation.style.color = isPresentation ? '#b9f5b0' : '#929ca6';
+    btnModeConversation.style.background = !isPresentation ? 'rgba(185, 245, 176, 0.16)' : 'transparent';
+    btnModeConversation.style.color = !isPresentation ? '#b9f5b0' : '#929ca6';
+
+    // Show/Hide presentation-specific panels
+    eyesFreeRemotePanel.style.display = isPresentation ? 'flex' : 'none';
+    scriptPastePanel.style.display = isPresentation ? 'flex' : 'none';
+    conversationInfoPanel.style.display = !isPresentation ? 'flex' : 'none';
+
+    // Update Realtime Button
+    if (isRunningRealtime) {
+      btnStartRealtime.textContent = `■ 실시간 중지 (${currentStt.toUpperCase()})`;
+      btnStartRealtime.style.borderColor = '#f87171';
+      btnStartRealtime.style.background = 'linear-gradient(180deg, #381a1a 0%, #1f0e0e 100%)';
+      btnStartRealtime.style.color = '#fca5a5';
+      btnStartRealtime.style.boxShadow = '0 4px 20px rgba(248, 113, 113, 0.2)';
+    } else {
+      btnStartRealtime.textContent = `▶ 실시간 시작 (${currentStt.toUpperCase()})`;
+      btnStartRealtime.style.borderColor = '#b9f5b0';
+      btnStartRealtime.style.background = 'linear-gradient(180deg, #1f3622 0%, #0e1e10 100%)';
+      btnStartRealtime.style.color = '#b9f5b0';
+      btnStartRealtime.style.boxShadow = '0 4px 20px rgba(185, 245, 176, 0.22)';
+    }
+
+    // Render G2 Display Preview
+    const connectionStatus = isRunningRealtime ? 'connected' : 'disconnected';
+    if (isPresentation) {
+      const displayState = scriptSession.getDisplayState(connectionStatus);
+      const vm = renderDisplay(displayState);
+      previewMount.innerHTML = renderG2DisplayHtml(vm);
+      previewPageIndicator.textContent = `P. ${scriptSession.getCurrentPageIndex() + 1} / ${scriptSession.getTotalPages()}`;
+    } else {
+      const convState: ConversationDisplayState = {
+        ...conversationState,
+        connectionStatus,
+      };
+      const vm = renderDisplay(convState);
+      previewMount.innerHTML = renderG2DisplayHtml(vm);
+      previewPageIndicator.textContent = `2+2 SLOTS`;
+    }
+  }
+
+  // Event Listeners
+  btnModePresentation.addEventListener('click', () => {
+    currentMode = 'presentation';
+    remoteController.setEnabled(true);
+    render();
+  });
+
+  btnModeConversation.addEventListener('click', () => {
+    currentMode = 'conversation';
+    remoteController.setEnabled(false); // Remote disabled in conversation mode
+    render();
+  });
+
+  btnStartRealtime.addEventListener('click', () => {
+    isRunningRealtime = !isRunningRealtime;
+    render();
+  });
+
+  // Eyes-Free 2-Zone Remote Taps
+  btnEyesFreePrev.addEventListener('click', () => {
+    remoteController.triggerCommand('prev', 'touch');
+  });
+
+  btnEyesFreeNext.addEventListener('click', () => {
+    remoteController.triggerCommand('next', 'touch');
+  });
+
+  btnEyesFreeStop.addEventListener('click', () => {
+    remoteController.triggerCommand('stop', 'touch');
+  });
+
+  // Script Paste Input
+  scriptPasteArea.addEventListener('input', () => {
+    scriptSession.setScript(scriptPasteArea.value);
+    hideScriptFileStatus();
+    render();
+  });
+
+  // Script File Loader (.txt / .md / text/plain)
+  let scriptFileLoadToken = 0;
+
+  function showScriptFileStatus(message: string, isError: boolean): void {
+    scriptFileStatus.textContent = message;
+    scriptFileStatus.style.display = 'block';
+    scriptFileStatus.style.color = isError ? '#fca5a5' : '#b9f5b0';
+  }
+
+  function hideScriptFileStatus(): void {
+    scriptFileStatus.textContent = '';
+    scriptFileStatus.style.display = 'none';
+  }
+
+  async function handleScriptFile(file: File): Promise<void> {
+    const loadToken = ++scriptFileLoadToken;
+    const meta = { name: file.name, type: file.type, size: file.size };
+
+    try {
+      // Validate type/size before reading so oversized files never enter memory.
+      const metaError = checkScriptFileMeta(meta);
+      if (metaError) {
+        if (loadToken === scriptFileLoadToken) {
+          showScriptFileStatus(metaError.message, true);
+        }
+        return;
+      }
+
+      let rawText: string;
+      try {
+        rawText = await file.text();
+      } catch {
+        if (loadToken === scriptFileLoadToken) {
+          showScriptFileStatus('파일을 읽지 못했습니다', true);
+        }
+        return;
+      }
+
+      if (loadToken !== scriptFileLoadToken) {
+        return;
+      }
+
+      const result = processScriptFile(meta, rawText);
+      if (!result.ok) {
+        showScriptFileStatus(result.message, true);
+        return;
+      }
+
+      // Replace the textarea text, reset to page 1, and refresh the G2 preview.
+      scriptPasteArea.value = result.content;
+      scriptSession.setScript(result.content);
+      render();
+      showScriptFileStatus(
+        formatLoadedScriptStatus(result.fileName, scriptSession.getTotalPages()),
+        false
+      );
+    } finally {
+      // Clear so picking the same file again triggers `change`.
+      scriptFileInput.value = '';
+    }
+  }
+
+  btnLoadScriptFile.addEventListener('click', () => {
+    scriptFileInput.click();
+  });
+
+  scriptFileInput.addEventListener('change', () => {
+    const file = scriptFileInput.files && scriptFileInput.files.length > 0
+      ? scriptFileInput.files[0]
+      : null;
+    if (!file) {
+      scriptFileInput.value = '';
+      return;
+    }
+    void handleScriptFile(file);
+  });
+
+  // Sensitivity Presets
+  function setSensitivity(ms: RemoteSensitivityMs): void {
+    currentSensitivity = ms;
+    remoteController.setSensitivity(ms);
+
+    const buttons = [
+      { el: btnSens180, ms: 180 },
+      { el: btnSens280, ms: 280 },
+      { el: btnSens420, ms: 420 },
+    ];
+
+    for (const b of buttons) {
+      if (b.ms === ms) {
+        b.el.style.border = '1px solid #b9f5b0';
+        b.el.style.background = 'rgba(185, 245, 176, 0.12)';
+        b.el.style.color = '#b9f5b0';
+      } else {
+        b.el.style.border = '1px solid #30373f';
+        b.el.style.background = '#171a1d';
+        b.el.style.color = '#929ca6';
+      }
+    }
+  }
+
+  btnSens180.addEventListener('click', () => setSensitivity(180));
+  btnSens280.addEventListener('click', () => setSensitivity(280));
+  btnSens420.addEventListener('click', () => setSensitivity(420));
+
+  // STT Engine Toggle
+  btnSttSoniox.addEventListener('click', () => {
+    currentStt = 'soniox';
+    btnSttSoniox.style.border = '1px solid #b9f5b0';
+    btnSttSoniox.style.background = 'rgba(185, 245, 176, 0.12)';
+    btnSttSoniox.style.color = '#b9f5b0';
+    btnSttDeepgram.style.border = '1px solid #30373f';
+    btnSttDeepgram.style.background = '#171a1d';
+    btnSttDeepgram.style.color = '#929ca6';
+  });
+
+  btnSttDeepgram.addEventListener('click', () => {
+    currentStt = 'deepgram';
+    btnSttDeepgram.style.border = '1px solid #b9f5b0';
+    btnSttDeepgram.style.background = 'rgba(185, 245, 176, 0.12)';
+    btnSttDeepgram.style.color = '#b9f5b0';
+    btnSttSoniox.style.border = '1px solid #30373f';
+    btnSttSoniox.style.background = '#171a1d';
+    btnSttSoniox.style.color = '#929ca6';
+  });
+
+  // Local Storage API Key saving
+  keySonioxInput.addEventListener('change', () => {
+    saveApiKeys({ soniox: keySonioxInput.value });
+  });
+  keyDeepgramInput.addEventListener('change', () => {
+    saveApiKeys({ deepgram: keyDeepgramInput.value });
+  });
+  keyGeminiInput.addEventListener('change', () => {
+    saveApiKeys({ gemini: keyGeminiInput.value });
+  });
+
+  // Initial render
+  render();
+
+  return {
+    dispose: () => {
+      remoteController.destroy();
+    },
+    getSttEngine: () => currentStt,
+  };
+}

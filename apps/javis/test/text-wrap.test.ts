@@ -1,0 +1,82 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  getVisualWidth,
+  isFullWidthChar,
+  paginateScript,
+  wrapText,
+} from '../src/core/text-wrap.ts';
+
+test('isFullWidthChar: distinguishes ASCII vs Hangul/CJK', () => {
+  assert.equal(isFullWidthChar('a'), false);
+  assert.equal(isFullWidthChar('Z'), false);
+  assert.equal(isFullWidthChar('1'), false);
+  assert.equal(isFullWidthChar(' '), false);
+
+  assert.equal(isFullWidthChar('한'), true);
+  assert.equal(isFullWidthChar('글'), true);
+  assert.equal(isFullWidthChar('あ'), true);
+  assert.equal(isFullWidthChar('文'), true);
+});
+
+test('getVisualWidth: counts ASCII as 1.0 and Hangul as 1.8', () => {
+  assert.equal(getVisualWidth('hello'), 5);
+  // '안녕' = 2 * 1.8 = 3.6
+  assert.equal(Math.round(getVisualWidth('안녕') * 10) / 10, 3.6);
+});
+
+test('wrapText: wraps English sentences around 34~38 characters per line', () => {
+  const sentence =
+    'Today we are presenting our architectural model for Even G2 smart glasses and how low-latency assistants transform workflows.';
+  const lines = wrapText(sentence, { maxBudget: 36 });
+
+  assert.ok(lines.length >= 3);
+  for (const line of lines) {
+    const width = getVisualWidth(line);
+    assert.ok(
+      width <= 38,
+      `Line width ${width} should not exceed 38 characters: "${line}"`
+    );
+  }
+});
+
+test('wrapText: wraps Korean sentences around 18~22 characters per line', () => {
+  const koreanSentence =
+    '오늘 우리는 이븐 리얼리티스 스마트 글래스를 위한 새로운 발표 보조 모델과 실시간 대화 어시스턴트를 소개합니다.';
+  const lines = wrapText(koreanSentence, { maxBudget: 36 });
+
+  assert.ok(lines.length >= 2);
+  for (const line of lines) {
+    const hangulCount = [...line].filter(isFullWidthChar).length;
+    // 18~22 characters per line requirement
+    assert.ok(
+      hangulCount <= 22,
+      `Hangul count ${hangulCount} exceeds 22 chars: "${line}"`
+    );
+  }
+});
+
+test('wrapText: handles long words without spaces by breaking gracefully', () => {
+  const longWord = 'SupercalifragilisticexpialidociousAndEvenLongerWithoutAnyWhitespace';
+  const lines = wrapText(longWord, { maxBudget: 36 });
+
+  assert.ok(lines.length >= 2);
+  for (const line of lines) {
+    assert.ok(getVisualWidth(line) <= 36);
+  }
+});
+
+test('paginateScript: chunks lines into 3-line presentation pages', () => {
+  const script = [
+    'Line 1 of our presentation slide.',
+    'Line 2 detailing system core.',
+    'Line 3 explaining user benefits.',
+    'Line 4 demonstrating demo run.',
+    'Line 5 concluding the remarks.',
+  ].join('\n');
+
+  const pages = paginateScript(script, 3);
+  assert.equal(pages.length, 2);
+  assert.equal(pages[0].length, 3);
+  assert.equal(pages[1].length, 2);
+});

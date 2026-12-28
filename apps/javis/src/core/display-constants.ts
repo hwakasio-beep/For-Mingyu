@@ -1,0 +1,70 @@
+/**
+ * Even G2 monochrome green OLED display specifications (576 x 288 px).
+ * Strict physical constraints:
+ * - 576x288 px total resolution.
+ * - Monochromatic green OLED optics (near-black background for waveguide clarity and battery efficiency).
+ * - Safe margins to prevent optical edge clipping.
+ * - Exactly 4 lines total for all modes with zero cut-off and zero overlapping.
+ */
+
+export const G2_DISPLAY = {
+  WIDTH: 576,
+  HEIGHT: 288,
+  SAFE_PADDING_X: 24,
+  SAFE_PADDING_Y: 16,
+  USABLE_WIDTH: 528,
+  USABLE_HEIGHT: 256,
+
+  // Text wrap constraints (Issue #9 specification)
+  CHARS_PER_LINE_EN_MIN: 34,
+  CHARS_PER_LINE_EN_MAX: 38,
+  CHARS_PER_LINE_EN_DEFAULT: 36,
+
+  CHARS_PER_LINE_KO_MIN: 18,
+  CHARS_PER_LINE_KO_MAX: 22,
+  CHARS_PER_LINE_KO_DEFAULT: 20,
+
+  // Presentation layout: 3 current lines + 1 preview line = 4 lines
+  PRESENTATION_CURRENT_LINES: 3,
+  PRESENTATION_PREVIEW_LINES: 1,
+  PRESENTATION_TOTAL_LINES: 4,
+
+  // Presentation Q&A reserved overlay layout: 2 script lines + 1 Korean meaning + 1 English answer = 4 lines
+  PRESENTATION_QA_SCRIPT_LINES: 2,
+  PRESENTATION_QA_PANEL_LINES: 2,
+
+  // Conversation layout: 2 rolling lines + 2 recommendation slots = 4 lines
+  CONVERSATION_ROLLING_LINES: 2,
+  CONVERSATION_ANSWER_SLOTS: 2,
+  CONVERSATION_TOTAL_LINES: 4,
+} as const;
+
+export const G2_PALETTE = {
+  background: '#050705',
+  surface: '#0d120d',
+  border: '#344234',
+  divider: '#1b241b',
+
+  // Green OLED luminance tiers (all hues stay in the monochrome green family)
+  final: '#b9f5b0', // High-brightness vibrant green for confirmed/final text
+  primary: '#7dff99', // Crisp monochrome green for body text
+  interim: '#9eb59c', // Medium-brightness subdued green for interim speech or preview
+  muted: '#89a887', // Lower luminance green for secondary labels and hints
+  accent: '#b9f5b0',
+
+  // Status dot colors
+  dotConnected: '#b9f5b0', // '●'
+  dotDisconnected: '#4af66c', // '!' — saturated high-contrast green
+} as const;
+
+export const G2_TYPOGRAPHY = {
+  headerPx: 14,
+  presentationCurrentPx: 26,
+  presentationPreviewPx: 20,
+  qaScriptPx: 20,
+  qaAnswerPx: 22,
+  qaMeaningPx: 16,
+  conversationRollingPx: 22,
+  conversationAnswerPx: 20,
+  statusDotPx: 14,
+} as const;
