@@ -1,0 +1,23 @@
+{
+  "name": "@for-mingyu/javis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JAVIS: Even G2 Presentation & Conversation Assistant (576x288 monochrome display)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "0.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^8.4.4"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}
