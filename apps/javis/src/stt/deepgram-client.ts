@@ -94,7 +94,9 @@ export class DeepgramSttClient implements SttStreamingClient {
     if (config.mode === 'presentation') {
       url.searchParams.set('language', 'en');
     } else {
-      url.searchParams.set('detect_language', 'true');
+      // Deepgram streaming does not support detect_language=true; nova-3 uses language=multi
+      // for multilingual / code-switching conversation mode.
+      url.searchParams.set('language', 'multi');
     }
 
     // Browser WebSocket authentication: pass ['token', apiKey] as subprotocol

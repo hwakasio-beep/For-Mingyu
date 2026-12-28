@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SttSessionManager } from '../src/stt/stt-session-manager.ts';
+import { SonioxSttClient } from '../src/stt/soniox-client.ts';
 import { resolveStatusDot } from '../src/core/display-model.ts';
 import type {
   SttErrorEvent,
@@ -189,6 +190,135 @@ test('SttSessionManager: Reconnect backoff schedule (500ms -> 1000ms -> 2000ms -
   assert.equal(resolveStatusDot(manager.status), '●');
   assert.equal(manager.getCurrentDelayMs(), 500, 'Backoff delay resets to initial 500ms on success');
   assert.equal(queuedTimers.length, 0);
+
+  await manager.stop();
+});
+
+test('SttSessionManager: real Soniox onError + connect rejection schedules 500ms -> 1000ms -> 2000ms (no double-advance)', async () => {
+  type QueuedTimer = { id: number; cb: () => void; ms: number };
+  const queuedTimers: QueuedTimer[] = [];
+  let nextTimerId = 1;
+
+  const mockSetTimeout = (cb: () => void, ms: number): number => {
+    const id = nextTimerId++;
+    queuedTimers.push({ id, cb, ms });
+    return id;
+  };
+  const mockClearTimeout = (timerId: unknown): void => {
+    const idx = queuedTimers.findIndex((t) => t.id === timerId);
+    if (idx !== -1) {
+      queuedTimers.splice(idx, 1);
+    }
+  };
+
+  class ScriptedSonioxWs {
+    public static instances: ScriptedSonioxWs[] = [];
+    public static failNext = false;
+    public readyState = 0;
+    private listeners: Record<string, ((e?: any) => void)[]> = {};
+
+    constructor(_url: string, _protocols?: string | string[]) {
+      ScriptedSonioxWs.instances.push(this);
+      setTimeout(() => {
+        if (ScriptedSonioxWs.failNext) {
+          this.emit('error', {});
+          return;
+        }
+        this.readyState = 1;
+        this.emit('open');
+      }, 1);
+    }
+
+    public addEventListener(event: string, cb: (e?: any) => void): void {
+      if (!this.listeners[event]) this.listeners[event] = [];
+      this.listeners[event].push(cb);
+    }
+
+    public removeEventListener(): void {}
+
+    public send(): void {}
+
+    public close(): void {
+      this.readyState = 3;
+    }
+
+    public emit(event: string, data?: any): void {
+      for (const handler of this.listeners[event] || []) {
+        handler(data);
+      }
+    }
+  }
+
+  const manager = new SttSessionManager({
+    backoff: {
+      initialDelayMs: 500,
+      multiplier: 2.0,
+      maxDelayMs: 10_000,
+      jitter: 0,
+    },
+    setTimeoutFn: mockSetTimeout,
+    clearTimeoutFn: mockClearTimeout,
+    createClient: () => new SonioxSttClient({ webSocketClass: ScriptedSonioxWs as any }),
+    micBridge: {
+      start: async () => true,
+      stop: async () => {},
+      destroy: () => {},
+      onPcmChunk: () => () => {},
+      onError: () => () => {},
+      isActive: true,
+      lastGuideMessage: null,
+    } as any,
+  });
+
+  await manager.start({
+    engine: 'soniox',
+    mode: 'presentation',
+    keys: { soniox: 'test-key', deepgram: '', gemini: '' },
+  });
+
+  assert.equal(manager.status, 'connected');
+  assert.equal(ScriptedSonioxWs.instances.length, 1);
+  assert.equal(queuedTimers.length, 0);
+  assert.equal(manager.getCurrentDelayMs(), 500);
+
+  // Drop after connected -> schedules first reconnect after 500ms
+  ScriptedSonioxWs.instances[0].emit('error', {});
+  assert.equal(manager.status, 'reconnecting');
+  assert.equal(queuedTimers.length, 1);
+  assert.equal(queuedTimers[0].ms, 500);
+  assert.equal(manager.getCurrentDelayMs(), 1000);
+
+  // Next attempt fails via BOTH surfaceError(onError) and connect() rejection.
+  // It must advance the backoff only ONCE (next timer 1000ms, not 2000ms).
+  ScriptedSonioxWs.failNext = true;
+  const timer1 = queuedTimers.shift()!;
+  timer1.cb();
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(manager.status, 'reconnecting');
+  assert.equal(queuedTimers.length, 1);
+  assert.equal(queuedTimers[0].ms, 1000, 'single backoff advance: 500ms failure -> 1000ms timer');
+  assert.equal(manager.getCurrentDelayMs(), 2000);
+
+  // Second failing attempt -> 2000ms timer (not 4000ms)
+  const timer2 = queuedTimers.shift()!;
+  timer2.cb();
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(manager.status, 'reconnecting');
+  assert.equal(queuedTimers.length, 1);
+  assert.equal(queuedTimers[0].ms, 2000, 'single backoff advance: 1000ms failure -> 2000ms timer');
+  assert.equal(manager.getCurrentDelayMs(), 4000);
+
+  // Recovery resets backoff and status
+  ScriptedSonioxWs.failNext = false;
+  const timer3 = queuedTimers.shift()!;
+  timer3.cb();
+  await new Promise((r) => setTimeout(r, 25));
+
+  assert.equal(manager.status, 'connected');
+  assert.equal(queuedTimers.length, 0);
+  assert.equal(manager.getCurrentDelayMs(), 500);
 
   await manager.stop();
 });

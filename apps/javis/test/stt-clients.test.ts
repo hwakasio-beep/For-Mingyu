@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SonioxSttClient } from '../src/stt/soniox-client.ts';
+import { SonioxSttClient, SONIOX_DEFAULT_MODEL } from '../src/stt/soniox-client.ts';
 import { DeepgramSttClient } from '../src/stt/deepgram-client.ts';
 import type { SttTranscriptEvent } from '../src/stt/types.ts';
 
@@ -136,6 +136,202 @@ test('SonioxSttClient: maps token stream to interim and final results', async ()
   assert.equal(transcripts.length, 2);
   assert.equal(transcripts[1].text, 'Good morning everyone.');
   assert.equal(transcripts[1].isFinal, true);
+
+  await client.disconnect();
+});
+
+test('SonioxSttClient: authenticates via soniox-api-key subprotocol, start frame has no api_key, default model is stt-rt-v6', async () => {
+  let protocolsUsed: string | string[] | undefined;
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockSonioxWs extends MockWebSocketBase {
+    constructor(_url: string, protocols?: string | string[]) {
+      super();
+      protocolsUsed = protocols;
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new SonioxSttClient({
+    webSocketClass: MockSonioxWs as any,
+  });
+
+  const rawKey = 'soniox-secret-key-1234';
+  await client.connect({
+    apiKey: rawKey,
+    mode: 'presentation',
+  });
+
+  // WebSocket subprotocol auth (browser-compatible, replaces deprecated JSON api_key)
+  assert.deepEqual(protocolsUsed, ['soniox-api-key', rawKey]);
+
+  const rawFrame = activeWs!.sentMessages[0] as string;
+  const startFrame = JSON.parse(rawFrame);
+  assert.equal(startFrame.model, 'stt-rt-v6');
+  assert.equal(SONIOX_DEFAULT_MODEL, 'stt-rt-v6');
+  assert.equal('api_key' in startFrame, false);
+  assert.equal(rawFrame.includes(rawKey), false);
+
+  await client.disconnect();
+});
+
+test('SonioxSttClient: separates original and translation tokens into text and translation', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockSonioxWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new SonioxSttClient({
+    webSocketClass: MockSonioxWs as any,
+  });
+
+  const transcripts: SttTranscriptEvent[] = [];
+  client.onTranscript((t) => transcripts.push(t));
+
+  await client.connect({
+    apiKey: 'soniox-key',
+    mode: 'conversation',
+  });
+
+  // Interim frame: original tokens + translation tokens (both non-final)
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      tokens: [
+        { text: 'Good ', translation_status: 'original', is_final: false },
+        { text: 'morning', translation_status: 'original', is_final: false },
+        { text: '좋은 ', translation_status: 'translation', is_final: false },
+        { text: '아침', translation_status: 'translation', is_final: false },
+      ],
+    }),
+  });
+
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].text, 'Good morning');
+  assert.equal(transcripts[0].translation, '좋은 아침');
+  assert.equal(transcripts[0].isFinal, false);
+
+  // Final frame: original and translation tokens both final
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      tokens: [
+        { text: 'Good morning everyone.', translation_status: 'original', is_final: true },
+        { text: '좋은 아침입니다, 여러분.', translation_status: 'translation', is_final: true },
+      ],
+    }),
+  });
+
+  assert.equal(transcripts.length, 2);
+  assert.equal(transcripts[1].text, 'Good morning everyone.');
+  assert.equal(transcripts[1].translation, '좋은 아침입니다, 여러분.');
+  assert.equal(transcripts[1].isFinal, true);
+  assert.equal(transcripts[1].text.includes('좋은'), false);
+  assert.equal(transcripts[1].translation?.includes('Good morning'), false);
+
+  await client.disconnect();
+});
+
+test('SonioxSttClient: translation tokens without is_final follow original finality (no broken isFinal)', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockSonioxWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new SonioxSttClient({
+    webSocketClass: MockSonioxWs as any,
+  });
+
+  const transcripts: SttTranscriptEvent[] = [];
+  client.onTranscript((t) => transcripts.push(t));
+
+  await client.connect({
+    apiKey: 'soniox-key',
+    mode: 'conversation',
+  });
+
+  // Translation tokens omit is_final while original tokens are still provisional -> interim
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      tokens: [
+        { text: 'Thank ', translation_status: 'original', is_final: false },
+        { text: 'you.', translation_status: 'original', is_final: false },
+        { text: '감사', translation_status: 'translation' },
+        { text: '합니다.', translation_status: 'translation' },
+      ],
+    }),
+  });
+
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].text, 'Thank you.');
+  assert.equal(transcripts[0].translation, '감사합니다.');
+  assert.equal(transcripts[0].isFinal, false);
+
+  // Translation tokens omit is_final and follow finalized originals -> final
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      tokens: [
+        { text: 'Thank you.', translation_status: 'original', is_final: true },
+        { text: '감사합니다.', translation_status: 'translation' },
+      ],
+    }),
+  });
+
+  assert.equal(transcripts.length, 2);
+  assert.equal(transcripts[1].text, 'Thank you.');
+  assert.equal(transcripts[1].translation, '감사합니다.');
+  assert.equal(transcripts[1].isFinal, true);
+
+  // translation_status: 'none' tokens belong to original text, not translation
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      tokens: [
+        { text: 'Bonjour', translation_status: 'none', is_final: true },
+        { text: ' à tous', translation_status: 'none', is_final: true },
+      ],
+    }),
+  });
+
+  assert.equal(transcripts.length, 3);
+  assert.equal(transcripts[2].text, 'Bonjour à tous');
+  assert.equal(transcripts[2].translation, undefined);
+  assert.equal(transcripts[2].isFinal, true);
+
+  await client.disconnect();
+});
+
+test('DeepgramSttClient: conversation mode uses language=multi and never detect_language', async () => {
+  let endpointUsed = '';
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor(url: string) {
+      super();
+      endpointUsed = url;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({
+    webSocketClass: MockDeepgramWs as any,
+  });
+
+  await client.connect({
+    apiKey: 'deepgram-test-key',
+    mode: 'conversation',
+  });
+
+  assert.ok(endpointUsed.includes('model=nova-3'));
+  assert.ok(endpointUsed.includes('language=multi'));
+  assert.equal(endpointUsed.includes('detect_language'), false);
 
   await client.disconnect();
 });

@@ -220,10 +220,19 @@ export class SttSessionManager {
     const client = this._createClient(this._engine);
     this._currentClient = client;
 
+    // Tracks the lifecycle of THIS connection attempt so that the same failure
+    // (client onError + connect() rejection) only schedules one reconnect.
+    let phase: 'connecting' | 'connected' | 'dropped' = 'connecting';
+    const handleDropOnce = (): void => {
+      if (phase === 'dropped') return;
+      phase = 'dropped';
+      this.handleConnectionDrop();
+    };
+
     // Attach listeners
     client.onTranscript((event) => {
       if (!this._isRunning) return;
-      if (event.isFinal) {
+      if (event.isFinal && event.text.trim().length > 0) {
         this._lastFinalTranscript = event.text;
       }
       this._callbacks.onTranscript?.(event);
@@ -231,7 +240,8 @@ export class SttSessionManager {
 
     client.onError((_err) => {
       if (!this._isRunning) return;
-      this.handleConnectionDrop();
+      if (this._currentClient !== client) return;
+      handleDropOnce();
     });
 
     const apiKey = this._engine === 'soniox' ? this._keys.soniox : this._keys.deepgram;
@@ -247,13 +257,17 @@ export class SttSessionManager {
         await client.disconnect();
         return;
       }
-      // Reconnection or initial connection succeeded!
-      this._currentDelayMs = this._initialDelayMs;
-      this.clearReconnectTimer();
-      this.setStatus('connected');
+      if (phase === 'connecting') {
+        // Reconnection or initial connection succeeded!
+        phase = 'connected';
+        this._currentDelayMs = this._initialDelayMs;
+        this.clearReconnectTimer();
+        this.setStatus('connected');
+      }
     } catch {
       if (!this._isRunning) return;
-      this.handleConnectionDrop();
+      if (this._currentClient !== client) return;
+      handleDropOnce();
     }
   }
 

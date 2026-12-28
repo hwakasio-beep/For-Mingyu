@@ -97,6 +97,8 @@ export {
 } from './stt/types.ts';
 
 export {
+  SONIOX_API_KEY_PROTOCOL,
+  SONIOX_DEFAULT_MODEL,
   SONIOX_WS_URL,
   SonioxSttClient,
   type SonioxClientOptions,
@@ -135,6 +137,12 @@ export {
 } from './storage/local-keys.ts';
 
 // UI
+export {
+  updateRollingLines,
+  type RollingLine,
+  type RollingTranscriptUpdate,
+} from './ui/rolling-lines.ts';
+
 export {
   renderG2DisplayHtml,
   resolveToneColor,

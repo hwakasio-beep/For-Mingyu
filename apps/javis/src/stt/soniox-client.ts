@@ -8,6 +8,10 @@ import type { SttEngine } from '../types/app-state.ts';
 import { createSafeError, sanitizeMessage } from '../security/masking.ts';
 
 export const SONIOX_WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
+/** Current active Soniox real-time model (stt-rt-preview is no longer listed). */
+export const SONIOX_DEFAULT_MODEL = 'stt-rt-v6';
+/** WebSocket subprotocol used to send the API key at connection time. */
+export const SONIOX_API_KEY_PROTOCOL = 'soniox-api-key';
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
 
 const WS_OPEN_STATE = 1;
@@ -15,6 +19,10 @@ const WS_OPEN_STATE = 1;
 export interface SonioxToken {
   text?: string;
   is_final?: boolean;
+  /** 'original' | 'translation' | 'none' (optional; absent means spoken/original text) */
+  translation_status?: string;
+  language?: string;
+  source_language?: string;
 }
 
 export interface SonioxMessagePayload {
@@ -42,8 +50,10 @@ export class SonioxSttClient implements SttStreamingClient {
   private _errorSurfaced = false;
   private _apiKey = '';
 
-  private _finalTokensText = '';
-  private _nonFinalTokensText = '';
+  private _finalOriginalText = '';
+  private _nonFinalOriginalText = '';
+  private _finalTranslationText = '';
+  private _nonFinalTranslationText = '';
 
   private readonly _listeners = new Set<(event: SttTranscriptEvent) => void>();
   private readonly _errorListeners = new Set<(event: SttErrorEvent) => void>();
@@ -75,7 +85,15 @@ export class SonioxSttClient implements SttStreamingClient {
       throw new Error('WebSocket is not available in the current runtime environment.');
     }
 
-    const ws = new this._wsClass(endpoint);
+    let ws: WebSocket;
+    try {
+      // Soniox WebSocket authentication: the API key travels in the subprotocol list
+      // (browser WebSocket cannot set Authorization headers; the JSON `api_key` field
+      // is deprecated and refused from 2027-01-15).
+      ws = new this._wsClass(endpoint, [SONIOX_API_KEY_PROTOCOL, rawKey]);
+    } catch (err) {
+      throw createSafeError(err, [rawKey]);
+    }
     this._socket = ws;
     this._connected = false;
     this._errorSurfaced = false;
@@ -128,8 +146,7 @@ export class SonioxSttClient implements SttStreamingClient {
           : ['en', 'ja', 'zh', 'ko'];
 
         const initPayload: Record<string, unknown> = {
-          api_key: rawKey,
-          model: 'stt-rt-preview',
+          model: SONIOX_DEFAULT_MODEL,
           audio_format: 'pcm_s16le',
           sample_rate: 16000,
           num_channels: 1,
@@ -258,8 +275,10 @@ export class SonioxSttClient implements SttStreamingClient {
   }
 
   private resetBuffer(): void {
-    this._finalTokensText = '';
-    this._nonFinalTokensText = '';
+    this._finalOriginalText = '';
+    this._nonFinalOriginalText = '';
+    this._finalTranslationText = '';
+    this._nonFinalTranslationText = '';
   }
 
   private abandonSocket(ws: WebSocket): void {
@@ -316,36 +335,91 @@ export class SonioxSttClient implements SttStreamingClient {
     }
   }
 
-  private processTokens(tokens: readonly SonioxToken[], translation?: string): void {
-    let newFinal = '';
-    let provisional = '';
+  private processTokens(tokens: readonly SonioxToken[], fallbackTranslation?: string): void {
+    // Soniox returns original and translation tokens in the same `tokens[]` array,
+    // tagged by `translation_status`. Keep independent final/provisional buffers so
+    // the two streams are never concatenated together.
+    let finalOriginalChunk = '';
+    let nonFinalOriginalChunk = '';
+    let finalTranslationChunk = '';
+    let nonFinalTranslationChunk = '';
+    const pendingTranslationTokens: string[] = [];
+    let sawOriginalToken = false;
+    let sawTranslationToken = false;
 
     for (const token of tokens) {
       if (!token || typeof token.text !== 'string' || token.text.length === 0) continue;
+
+      if (token.translation_status === 'translation') {
+        sawTranslationToken = true;
+        if (token.is_final === true) {
+          finalTranslationChunk += token.text;
+        } else if (token.is_final === false) {
+          nonFinalTranslationChunk += token.text;
+        } else {
+          // Some translation tokens omit is_final; resolve their finality below
+          // based on whether the spoken (original) stream is still provisional.
+          pendingTranslationTokens.push(token.text);
+        }
+        continue;
+      }
+
+      // 'original', 'none', undefined or other -> spoken/original text
+      sawOriginalToken = true;
       if (token.is_final === true) {
-        newFinal += token.text;
+        finalOriginalChunk += token.text;
       } else {
-        provisional += token.text;
+        nonFinalOriginalChunk += token.text;
       }
     }
 
-    if (newFinal.length > 0) {
-      this._finalTokensText += newFinal;
+    if (sawOriginalToken) {
+      if (finalOriginalChunk.length > 0) {
+        this._finalOriginalText += finalOriginalChunk;
+      }
+      // Soniox resends non-final tokens on each response: replace provisional text.
+      this._nonFinalOriginalText = nonFinalOriginalChunk;
     }
-    this._nonFinalTokensText = provisional;
 
-    const combined = `${this._finalTokensText}${this._nonFinalTokensText}`
+    if (pendingTranslationTokens.length > 0) {
+      const originalsPending = this._nonFinalOriginalText.trim().length > 0;
+      const pendingText = pendingTranslationTokens.join('');
+      if (originalsPending) {
+        nonFinalTranslationChunk += pendingText;
+      } else {
+        // Translation tokens that follow finalized originals are final.
+        finalTranslationChunk += pendingText;
+      }
+    }
+
+    if (sawTranslationToken) {
+      if (finalTranslationChunk.length > 0) {
+        this._finalTranslationText += finalTranslationChunk;
+      }
+      this._nonFinalTranslationText = nonFinalTranslationChunk;
+    }
+
+    const originalText = `${this._finalOriginalText}${this._nonFinalOriginalText}`
+      .replace(/\s+/g, ' ')
+      .trim();
+    let translationText = `${this._finalTranslationText}${this._nonFinalTranslationText}`
       .replace(/\s+/g, ' ')
       .trim();
 
-    if (!combined) return;
+    if (!translationText && typeof fallbackTranslation === 'string') {
+      translationText = fallbackTranslation.replace(/\s+/g, ' ').trim();
+    }
 
-    const utteranceComplete = provisional.trim().length === 0;
+    if (!originalText && !translationText) return;
+
+    const utteranceComplete =
+      this._nonFinalOriginalText.trim().length === 0 &&
+      this._nonFinalTranslationText.trim().length === 0;
     if (utteranceComplete) {
       this.resetBuffer();
     }
 
-    this.emitTranscript(combined, utteranceComplete, translation);
+    this.emitTranscript(originalText, utteranceComplete, translationText || undefined);
   }
 
   private handleMessage(
