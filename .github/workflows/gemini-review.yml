@@ -1,0 +1,47 @@
+name: Gemini Auto PR Review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gemini PR Review
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_TRUST_WORKSPACE: 'true'
+          GH_TOKEN: ${{ github.token }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: gemini-4-hydrogen
+          settings: '{ "tools": { "core": ["run_shell_command(git diff)", "run_shell_command(gh pr diff)", "run_shell_command(gh pr comment)"] } }'
+          prompt: |
+            You are a strict QA code reviewer for PR #${{ github.event.pull_request.number }} in ${{ github.repository }}.
+            Review ONLY the diff of this PR (run `gh pr diff ${{ github.event.pull_request.number }}`).
+
+            Check for:
+            1. Bugs, regressions, or broken dependencies/versions
+            2. Security leaks (API keys, secrets, personal data — this is a public repo)
+            3. Missing error handling, edge cases, or UI/UX issues
+            4. Whether the changes match the linked issue requirements
+
+            Post ONE concise Korean comment on the PR using `gh pr comment ${{ github.event.pull_request.number }} --body "..."` with:
+            - 결론: `병합 가능 ✅` or `변경 요청 ⚠️`
+            - `[필수]` 수정 사항 (if any)
+            - `[권장]` 개선 사항 (if any)
+            Do NOT modify repository files or merge the PR.
