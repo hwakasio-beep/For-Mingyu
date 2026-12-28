@@ -1,12 +1,12 @@
 import {
   G2_DISPLAY,
-  G2_GESTURE,
   G2_PALETTE,
   G2_TYPOGRAPHY,
   summarizeHeardUtterance,
   wrapForG2,
 } from "../core/g2-display.js";
 import type { WingmanHintSet } from "../core/wingman-engine.js";
+import { attachManualTapGesture } from "./tap-gesture.js";
 
 export interface WingmanViewState {
   heardText: string;
@@ -27,10 +27,10 @@ export interface WingmanViewController {
  * Renders the 576x288 Even G2 real-time Small-Talk Wingman hint display.
  * - Header (14px): SMALL-TALK HINT · {category} + {idx}/{total} [LIVE|MOCK]
  * - Heard line (14px, muted, max 34 chars)
- * - Suggestion #1 (28px, bright accent, leading '>' marker) + 1-line nuance (16px)
+ * - Suggestion #1 (28px, bright accent, leading '>' marker; wraps up to 2 lines) + 1-line nuance (16px)
  * - Suggestion #2 (25px, secondary tone) + 1-line nuance (16px)
  * - Footer (13px): 탭: 다음 힌트 · 더블탭: 닫기
- * - Gestures: 280ms double-tap debounce, >10px pointer drag ignored.
+ * - Gestures: manual 280ms double-tap detector (tap-gesture.ts), >10px pointer drag ignored.
  */
 export function mountG2WingmanView(
   container: HTMLElement,
@@ -56,24 +56,8 @@ export function mountG2WingmanView(
     "ui-sans-serif, system-ui, -apple-system, 'Noto Sans KR', sans-serif";
   screen.style.userSelect = "none";
   screen.style.cursor = "pointer";
-
-  let downX = 0;
-  let downY = 0;
-  let ignoreTap = false;
-  let tapTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const onPointerDown = (event: PointerEvent) => {
-    downX = event.clientX;
-    downY = event.clientY;
-    ignoreTap = false;
-  };
-
-  const onPointerUp = (event: PointerEvent) => {
-    const distance = Math.hypot(event.clientX - downX, event.clientY - downY);
-    if (distance > G2_GESTURE.DRAG_IGNORE_PX) {
-      ignoreTap = true;
-    }
-  };
+  screen.style.overflow = "hidden";
+  screen.style.touchAction = "manipulation";
 
   const nextSet = () => {
     if (state.isClosed) {
@@ -91,35 +75,10 @@ export function mountG2WingmanView(
     render();
   };
 
-  const onClick = () => {
-    if (ignoreTap) {
-      ignoreTap = false;
-      return;
-    }
-    if (tapTimer) return;
-    tapTimer = setTimeout(() => {
-      tapTimer = null;
-      nextSet();
-    }, G2_GESTURE.DOUBLE_TAP_DEBOUNCE_MS);
-  };
-
-  const onDoubleClick = (event: MouseEvent) => {
-    event.preventDefault();
-    if (ignoreTap) {
-      ignoreTap = false;
-      return;
-    }
-    if (tapTimer) {
-      clearTimeout(tapTimer);
-      tapTimer = null;
-    }
-    toggleClosed();
-  };
-
-  screen.addEventListener("pointerdown", onPointerDown);
-  screen.addEventListener("pointerup", onPointerUp);
-  screen.addEventListener("click", onClick);
-  screen.addEventListener("dblclick", onDoubleClick);
+  const tapGesture = attachManualTapGesture(screen, {
+    onSingleTap: nextSet,
+    onDoubleTap: toggleClosed,
+  });
 
   container.innerHTML = "";
   container.appendChild(screen);
@@ -158,7 +117,14 @@ export function mountG2WingmanView(
     }
 
     const [primary, secondary] = currentSet.items;
-    const primaryText = wrapForG2(primary.expression, 36, 1)[0] ?? primary.expression;
+    const primaryLines = wrapForG2(primary.expression, 30, 2);
+    const primaryHtml = (primaryLines.length > 0 ? primaryLines : [primary.expression])
+      .map((line, index) =>
+        index === 0
+          ? `<div>&gt; ${escapeHtml(line)}</div>`
+          : `<div style="padding-left:18px;">${escapeHtml(line)}</div>`
+      )
+      .join("");
     const secondaryText = wrapForG2(secondary.expression, 38, 1)[0] ?? secondary.expression;
     const primaryNuance = summarizeHeardUtterance(primary.koreanNuance, 28);
     const secondaryNuance = summarizeHeardUtterance(secondary.koreanNuance, 28);
@@ -173,8 +139,8 @@ export function mountG2WingmanView(
           "${escapeHtml(heardLine)}"
         </div>
         <div style="display:flex;flex-direction:column;gap:2px;">
-          <div style="font-size:${G2_TYPOGRAPHY.primaryHintPx}px;font-weight:700;line-height:1.15;color:${G2_PALETTE.accent};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            &gt; ${escapeHtml(primaryText)}
+          <div style="font-size:${G2_TYPOGRAPHY.primaryHintPx}px;font-weight:700;line-height:1.15;color:${G2_PALETTE.accent};overflow-wrap:anywhere;max-width:100%;">
+            ${primaryHtml}
           </div>
           <div style="font-size:${G2_TYPOGRAPHY.nuancePx}px;color:${G2_PALETTE.textPrimary};padding-left:18px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
             ${escapeHtml(primaryNuance)}
@@ -206,14 +172,7 @@ export function mountG2WingmanView(
     nextSet,
     toggleClosed,
     destroy() {
-      if (tapTimer) {
-        clearTimeout(tapTimer);
-        tapTimer = null;
-      }
-      screen.removeEventListener("pointerdown", onPointerDown);
-      screen.removeEventListener("pointerup", onPointerUp);
-      screen.removeEventListener("click", onClick);
-      screen.removeEventListener("dblclick", onDoubleClick);
+      tapGesture.dispose();
     },
   };
 }

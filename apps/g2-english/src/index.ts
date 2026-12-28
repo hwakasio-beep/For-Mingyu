@@ -8,9 +8,16 @@ export {
   summarizeHeardUtterance,
   wrapForG2,
 } from "./core/g2-display.js";
-export { WingmanEngine } from "./core/wingman-engine.js";
+export {
+  BYOK_TIMEOUT_BOUNDS,
+  MIN_LOCAL_SCORE,
+  WingmanEngine,
+  clampByokTimeoutMs,
+  resolveAllowedByokEndpoint,
+} from "./core/wingman-engine.js";
 export type { WingmanHintItem, WingmanHintSet } from "./core/wingman-engine.js";
 export {
+  DEFAULT_CONNECT_TIMEOUT_MS,
   MOCK_SMALLTALK_SCENARIOS,
   MockSttClient,
   SONIOX_AUDIO_FORMAT,
@@ -20,6 +27,12 @@ export {
 } from "./stt/soniox-client.js";
 export type { MockScenarioLine } from "./stt/soniox-client.js";
 export { mountG2FlashcardView } from "./ui/flashcard-view.js";
+export { attachManualTapGesture } from "./ui/tap-gesture.js";
+export type {
+  ManualTapGestureHandle,
+  ManualTapGestureOptions,
+  TapGestureTarget,
+} from "./ui/tap-gesture.js";
 export { mountG2WingmanView } from "./ui/wingman-view.js";
 export type {
   WingmanViewController,
@@ -38,6 +51,7 @@ export type {
   SmallTalkHintProvider,
   SmallTalkHintSuggestion,
   SmallTalkSttAdapter,
+  SttErrorEvent,
   SttLanguageMode,
   SttPluginConfig,
   SttTranscriptEvent,

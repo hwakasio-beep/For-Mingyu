@@ -193,6 +193,14 @@ const KEYWORD_RULES: readonly KeywordRule[] = [
   },
 ];
 
+const ALLOWED_CATEGORIES: readonly SmallTalkCategoryId[] = [
+  "monday-checkin",
+  "lunch-coffee",
+  "weekend-hobby",
+  "compliments-reactions",
+  "wrapping-up",
+];
+
 const DEFAULT_CATEGORY_LABELS: Record<SmallTalkCategoryId, string> = {
   "monday-checkin": "월요일·안부",
   "lunch-coffee": "점심·커피",
@@ -201,11 +209,252 @@ const DEFAULT_CATEGORY_LABELS: Record<SmallTalkCategoryId, string> = {
   "wrapping-up": "대화 마무리",
 };
 
+const CATEGORY_SCORE_BONUS = 3;
+const TOKEN_SCORE = 2;
+/** Minimum dataset score required before a category can produce a local hint set. */
+export const MIN_LOCAL_SCORE = 3;
+const MAX_BYOK_EXPRESSION_CHARS = 60;
+const MAX_BYOK_NUANCE_CHARS = 50;
+
+export const BYOK_TIMEOUT_BOUNDS = {
+  minMs: 1000,
+  maxMs: 15000,
+  defaultMs: 2500,
+} as const;
+
+/**
+ * Minimal negation guard: when the partner utterance declines/refuses
+ * ("I don't want coffee", "no thanks", "not interested"), positive reply pairs
+ * such as "Count me in!" must not be recommended. We skip the rule match and
+ * fall through to dataset scoring / safe fallback instead.
+ */
+const NEGATION_PATTERN =
+  /\b(?:don(?:'|’)?t|do not|doesn(?:'|’)?t|does not|didn(?:'|’)?t|did not)\s+(?:want|need|like|feel like)\b|\bnot\s+interested\b|\bno\s+(?:thanks|thank you)\b/i;
+
+/** Common English words ignored during dataset token scoring. */
+const STOPWORDS = new Set([
+  "the", "a", "an", "is", "are", "am", "was", "were", "be", "been", "being",
+  "to", "of", "and", "or", "in", "on", "at", "for", "with", "it", "its",
+  "this", "that", "these", "those", "i", "me", "my", "you", "your", "we",
+  "our", "they", "their", "he", "she", "him", "her", "do", "does", "did",
+  "have", "has", "had", "will", "would", "can", "could", "should", "just",
+  "so", "but", "if", "then", "than", "as", "by", "from", "about", "not",
+  "no", "yeah", "oh", "ok", "okay", "really", "very", "too", "much", "any",
+  "some", "what", "how", "when", "where", "who", "why", "up", "out", "get",
+  "got", "go", "going", "gonna", "want", "wanna", "lets", "let", "im", "ive",
+  "youre", "dont", "cant", "didnt", "doesnt", "isnt", "wasnt", "werent",
+  "havent", "hasnt", "hadnt", "wouldnt", "couldnt", "shouldnt", "won",
+  "t", "s", "d", "ll", "re", "ve", "m", "don", "doesn", "didn", "isn",
+  "aren", "wasn", "weren",
+]);
+
+const FALLBACK_SET: WingmanHintSet = {
+  category: "monday-checkin",
+  categoryLabelKo: DEFAULT_CATEGORY_LABELS["monday-checkin"],
+  items: [
+    {
+      expression: "Pretty steady so far. How about you?",
+      koreanNuance: "꽤 무난해요. 그쪽은 어때요?",
+      category: "monday-checkin",
+      categoryLabelKo: DEFAULT_CATEGORY_LABELS["monday-checkin"],
+    },
+    {
+      expression: "Not bad at all—how's your day going?",
+      koreanNuance: "나쁘지 않아요, 오늘 하루는 어때요?",
+      category: "monday-checkin",
+      categoryLabelKo: DEFAULT_CATEGORY_LABELS["monday-checkin"],
+    },
+  ],
+  source: "local",
+};
+
+const KEYWORD_REGEX_CACHE = new Map<string, RegExp>();
+
+function escapeRegExp(raw: string): string {
+  return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Matches ASCII keywords/phrases on word boundaries (`\b...\b`) so `great`
+ * never matches `eat`, `team` never matches `tea`, `photo` never matches `hot`,
+ * and `recall` never matches `call`. Korean keywords are matched as
+ * syllable-bounded substrings because Hangul is agglutinative.
+ */
+function keywordMatches(textLower: string, keyword: string): boolean {
+  const kw = keyword.toLowerCase();
+  if (/^[a-z0-9\s]+$/.test(kw)) {
+    let regex = KEYWORD_REGEX_CACHE.get(kw);
+    if (!regex) {
+      regex = new RegExp(`\\b${escapeRegExp(kw)}\\b`, "i");
+      KEYWORD_REGEX_CACHE.set(kw, regex);
+    }
+    return regex.test(textLower);
+  }
+  return textLower.includes(kw);
+}
+
+function findMatchedRule(textLower: string): KeywordRule | null {
+  let bestRule: KeywordRule | null = null;
+  let bestHits = 0;
+  for (const rule of KEYWORD_RULES) {
+    let hits = 0;
+    for (const keyword of rule.keywords) {
+      if (keywordMatches(textLower, keyword)) hits += 1;
+    }
+    if (hits > bestHits) {
+      bestRule = rule;
+      bestHits = hits;
+    }
+  }
+  return bestRule;
+}
+
+function queryTokens(normalized: string): string[] {
+  return normalized
+    .replace(/[^a-z0-9가-힣\s]/g, " ")
+    .split(/\s+/)
+    .filter((token) => token.length >= 2 && !STOPWORDS.has(token));
+}
+
+function isSmallTalkCategoryId(value: unknown): value is SmallTalkCategoryId {
+  return (
+    typeof value === "string" &&
+    (ALLOWED_CATEGORIES as readonly string[]).includes(value)
+  );
+}
+
+export function clampByokTimeoutMs(timeoutMs?: number): number {
+  if (typeof timeoutMs !== "number" || !Number.isFinite(timeoutMs)) {
+    return BYOK_TIMEOUT_BOUNDS.defaultMs;
+  }
+  return Math.min(
+    BYOK_TIMEOUT_BOUNDS.maxMs,
+    Math.max(BYOK_TIMEOUT_BOUNDS.minMs, Math.round(timeoutMs))
+  );
+}
+
+/**
+ * Validates the BYOK endpoint: only `https:` URLs are allowed, and when
+ * `allowedHosts` is supplied the hostname must match one of those entries
+ * exactly (case-insensitive). Returns null for anything rejected.
+ */
+export function resolveAllowedByokEndpoint(
+  endpointUrl: string | undefined,
+  allowedHosts?: readonly string[]
+): URL | null {
+  const candidate = endpointUrl?.trim();
+  if (!candidate) return null;
+  let url: URL;
+  try {
+    url = new URL(candidate);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  if (allowedHosts && allowedHosts.length > 0) {
+    const hostname = url.hostname.toLowerCase();
+    const allowed = allowedHosts.some(
+      (entry) => entry.trim().toLowerCase() === hostname
+    );
+    if (!allowed) return null;
+  }
+  return url;
+}
+
+interface CandidateHint {
+  expression?: unknown;
+  koreanNuance?: unknown;
+  category?: unknown;
+}
+
+function parseJsonLoose(content: string): unknown | null {
+  const trimmed = content.trim();
+  const candidates = [trimmed];
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) candidates.push(fenced[1].trim());
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate) as unknown;
+    } catch {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
+function collectHintArray(container: unknown): unknown[] | null {
+  if (Array.isArray(container)) return container;
+  if (container && typeof container === "object") {
+    const record = container as Record<string, unknown>;
+    if (Array.isArray(record.hints)) return record.hints;
+    if (Array.isArray(record.suggestions)) return record.suggestions;
+  }
+  return null;
+}
+
+/**
+ * Accepts both the direct format (`{ hints: [...] }` / legacy `{ suggestions: [...] }`)
+ * and OpenAI-compatible chat completion responses where the JSON lives as a
+ * string in `choices[0].message.content`.
+ */
+function extractHintCandidates(responseBody: unknown): unknown[] | null {
+  const direct = collectHintArray(responseBody);
+  if (direct) return direct;
+
+  if (responseBody && typeof responseBody === "object") {
+    const choices = (responseBody as { choices?: unknown }).choices;
+    if (Array.isArray(choices) && choices.length > 0) {
+      const first = choices[0] as { message?: { content?: unknown } } | null;
+      const content = first?.message?.content;
+      if (typeof content === "string") {
+        const parsed = parseJsonLoose(content);
+        if (parsed !== null) return collectHintArray(parsed);
+      }
+    }
+  }
+  return null;
+}
+
+function parseValidatedByokPair(
+  candidates: unknown[] | null
+): [WingmanHintItem, WingmanHintItem] | null {
+  if (!candidates || candidates.length < 2) return null;
+  const parsed: WingmanHintItem[] = [];
+  for (const candidate of candidates) {
+    if (!candidate || typeof candidate !== "object") return null;
+    const item = candidate as CandidateHint;
+    if (typeof item.expression !== "string" || typeof item.koreanNuance !== "string") {
+      return null;
+    }
+    if (!isSmallTalkCategoryId(item.category)) return null;
+    const expression = item.expression.trim();
+    const koreanNuance = item.koreanNuance.trim();
+    if (!expression || expression.length > MAX_BYOK_EXPRESSION_CHARS) return null;
+    if (koreanNuance.length > MAX_BYOK_NUANCE_CHARS) return null;
+    parsed.push({
+      expression,
+      koreanNuance,
+      category: item.category,
+      categoryLabelKo: DEFAULT_CATEGORY_LABELS[item.category],
+    });
+    if (parsed.length === 2) break;
+  }
+  if (parsed.length < 2) return null;
+  // Both hints on one screen must share the same category/label.
+  if (parsed[0].category !== parsed[1].category) return null;
+  return [parsed[0], parsed[1]];
+}
+
 /**
  * Local-first Small-Talk Wingman engine.
- * 1) Matches heard utterances against keyword rules + 50-expression dataset (works offline, zero key).
- * 2) Optionally calls a user-supplied BYOK LLM endpoint when runtime config includes an apiKey;
- *    automatically falls back to local suggestions on failure or timeout.
+ * 1) Matches heard utterances against keyword rules + 50-expression dataset
+ *    using word-boundary matching, a negation guard, and a minimum score
+ *    threshold (unrelated utterances fall back to a safe neutral set).
+ *    Works offline with zero keys.
+ * 2) Optionally calls a user-supplied BYOK LLM endpoint (https: only) when runtime
+ *    config includes an apiKey; validates the response schema and automatically
+ *    falls back to local suggestions on any validation, network, or timeout error.
+ *    Never logs API keys or raw transcripts.
  */
 export class WingmanEngine implements SmallTalkHintProvider {
   private readonly expressions: readonly SmallTalkExpression[];
@@ -217,11 +466,9 @@ export class WingmanEngine implements SmallTalkHintProvider {
   /** Fast synchronous local matching returning 1+ pairs (2 suggestions per screen). */
   public getLocalHintSets(partnerUtterance: string): WingmanHintSet[] {
     const normalized = partnerUtterance.toLowerCase();
+    const negated = NEGATION_PATTERN.test(normalized);
+    const matchedRule = negated ? null : findMatchedRule(normalized);
     const sets: WingmanHintSet[] = [];
-
-    const matchedRule = KEYWORD_RULES.find((rule) =>
-      rule.keywords.some((kw) => normalized.includes(kw))
-    );
 
     if (matchedRule) {
       for (const pair of matchedRule.priorityPairs) {
@@ -234,69 +481,82 @@ export class WingmanEngine implements SmallTalkHintProvider {
       }
     }
 
-    // Score the 50-expression dataset by keyword overlap + matched category preference.
-    const queryTokens = normalized
-      .replace(/[^a-z0-9가-힣\s]/g, " ")
-      .split(/\s+/)
-      .filter((t) => t.length >= 2);
+    // Score the 50-expression dataset by word-boundary token overlap plus a
+    // matched-category preference, keeping only items above the threshold.
+    const tokens = queryTokens(normalized);
+    const scored = this.expressions
+      .map((expr) => {
+        const hay =
+          `${expr.naturalExpression} ${expr.stiffExpression} ${expr.situation} ${expr.followUp}`.toLowerCase();
+        let score = 0;
+        if (matchedRule && expr.category === matchedRule.category) {
+          score += CATEGORY_SCORE_BONUS;
+        }
+        for (const token of tokens) {
+          if (keywordMatches(hay, token)) score += TOKEN_SCORE;
+        }
+        return { expr, score };
+      })
+      .filter((entry) => entry.score >= MIN_LOCAL_SCORE);
 
-    const scored = this.expressions.map((expr) => {
-      const hay = `${expr.naturalExpression} ${expr.stiffExpression} ${expr.situation} ${expr.followUp}`.toLowerCase();
-      let score = 0;
-      if (matchedRule && expr.category === matchedRule.category) score += 3;
-      for (const token of queryTokens) {
-        if (hay.includes(token)) score += 2;
+    // Group by category so both items of any hint pair always share the same
+    // category id and label (never mix categories under one label).
+    const groups = new Map<SmallTalkCategoryId, { expr: SmallTalkExpression; score: number }[]>();
+    for (const entry of scored) {
+      const bucket = groups.get(entry.expr.category);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        groups.set(entry.expr.category, [entry]);
       }
-      return { expr, score };
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-
-    const topItems = scored
-      .slice(0, 4)
-      .map<WingmanHintItem>(({ expr }) => ({
-        expression: expr.naturalExpression,
-        koreanNuance: expr.koreanNuance,
-        category: expr.category,
-        categoryLabelKo: expr.categoryLabelKo,
-      }));
-
-    if (topItems.length >= 2) {
-      sets.push({
-        category: topItems[0].category,
-        categoryLabelKo: topItems[0].categoryLabelKo,
-        items: [topItems[0], topItems[1]],
-        source: "local",
-      });
     }
-    if (topItems.length >= 4) {
+
+    let bestGroup: { expr: SmallTalkExpression; score: number }[] | null = null;
+    let bestTop = 0;
+    let bestSecond = 0;
+    for (const bucket of groups.values()) {
+      if (bucket.length < 2) continue;
+      bucket.sort((a, b) => b.score - a.score);
+      const top = bucket[0].score;
+      const second = bucket[1].score;
+      if (
+        bestGroup === null ||
+        top > bestTop ||
+        (top === bestTop && second > bestSecond)
+      ) {
+        bestGroup = bucket;
+        bestTop = top;
+        bestSecond = second;
+      }
+    }
+
+    if (bestGroup) {
+      const [first, second] = bestGroup;
       sets.push({
-        category: topItems[2].category,
-        categoryLabelKo: topItems[2].categoryLabelKo,
-        items: [topItems[2], topItems[3]],
+        category: first.expr.category,
+        categoryLabelKo: first.expr.categoryLabelKo,
+        items: [
+          {
+            expression: first.expr.naturalExpression,
+            koreanNuance: first.expr.koreanNuance,
+            category: first.expr.category,
+            categoryLabelKo: first.expr.categoryLabelKo,
+          },
+          {
+            expression: second.expr.naturalExpression,
+            koreanNuance: second.expr.koreanNuance,
+            category: second.expr.category,
+            categoryLabelKo: second.expr.categoryLabelKo,
+          },
+        ],
         source: "local",
       });
     }
 
     if (sets.length === 0) {
       sets.push({
-        category: "monday-checkin",
-        categoryLabelKo: DEFAULT_CATEGORY_LABELS["monday-checkin"],
-        items: [
-          {
-            expression: "Pretty steady so far. How about you?",
-            koreanNuance: "꽤 무난해요. 그쪽은 어때요?",
-            category: "monday-checkin",
-            categoryLabelKo: "월요일·안부",
-          },
-          {
-            expression: "Sounds good—tell me more!",
-            koreanNuance: "좋네요, 조금 더 들려주세요!",
-            category: "compliments-reactions",
-            categoryLabelKo: "칭찬·리액션",
-          },
-        ],
-        source: "local",
+        ...FALLBACK_SET,
+        items: [{ ...FALLBACK_SET.items[0] }, { ...FALLBACK_SET.items[1] }],
       });
     }
 
@@ -305,8 +565,8 @@ export class WingmanEngine implements SmallTalkHintProvider {
 
   /**
    * Implements `SmallTalkHintProvider`.
-   * Uses BYOK LLM only when `config.apiKey` and `config.endpointUrl` are supplied at runtime.
-   * Always falls back cleanly to local matching.
+   * Uses BYOK LLM only when `config.apiKey` and an allowed https `config.endpointUrl`
+   * are supplied at runtime. Always falls back cleanly to local matching.
    */
   public async suggestReplies(
     partnerUtterance: string,
@@ -321,22 +581,27 @@ export class WingmanEngine implements SmallTalkHintProvider {
     config?: ByokHintConfig
   ): Promise<WingmanHintSet[]> {
     const localSets = this.getLocalHintSets(partnerUtterance);
-    if (!config?.apiKey?.trim() || !config?.endpointUrl?.trim()) {
+    const apiKey = config?.apiKey?.trim();
+    const endpoint = resolveAllowedByokEndpoint(
+      config?.endpointUrl,
+      config?.allowedHosts
+    );
+    if (!config || !apiKey || !endpoint) {
       return localSets;
     }
 
     const controller = new AbortController();
     const timeout = setTimeout(
       () => controller.abort(),
-      config.timeoutMs ?? 2500
+      clampByokTimeoutMs(config.timeoutMs)
     );
 
     try {
-      const response = await fetch(config.endpointUrl, {
+      const response = await fetch(endpoint.toString(), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${config.apiKey.trim()}`,
+          Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
           model: config.model,
@@ -345,7 +610,7 @@ export class WingmanEngine implements SmallTalkHintProvider {
             {
               role: "system",
               content:
-                "Return JSON array of exactly 2 short, friendly workplace English replies with keys: expression, koreanNuance, category.",
+                'You are a workplace small-talk assistant. Return ONLY JSON shaped as {"hints":[{"expression":"...","koreanNuance":"...","category":"..."}]} with exactly 2 short friendly English replies (each <= 60 characters) and a short Korean nuance (<= 50 characters). Both hints must use the same category from: monday-checkin, lunch-coffee, weekend-hobby, compliments-reactions, wrapping-up.',
             },
             { role: "user", content: partnerUtterance },
           ],
@@ -354,40 +619,17 @@ export class WingmanEngine implements SmallTalkHintProvider {
       });
 
       if (!response.ok) return localSets;
-      const raw = (await response.json()) as {
-        suggestions?: WingmanHintItem[];
+      const raw: unknown = await response.json();
+      const pair = parseValidatedByokPair(extractHintCandidates(raw));
+      if (!pair) return localSets;
+      const [first, second] = pair;
+      const byokSet: WingmanHintSet = {
+        category: first.category,
+        categoryLabelKo: first.categoryLabelKo,
+        items: [first, second],
+        source: "byok",
       };
-      if (
-        Array.isArray(raw.suggestions) &&
-        raw.suggestions.length >= 2 &&
-        raw.suggestions[0]?.expression &&
-        raw.suggestions[1]?.expression
-      ) {
-        const first: WingmanHintItem = {
-          expression: raw.suggestions[0].expression,
-          koreanNuance: raw.suggestions[0].koreanNuance || "",
-          category: raw.suggestions[0].category ?? localSets[0].category,
-          categoryLabelKo:
-            DEFAULT_CATEGORY_LABELS[raw.suggestions[0].category ?? localSets[0].category],
-        };
-        const second: WingmanHintItem = {
-          expression: raw.suggestions[1].expression,
-          koreanNuance: raw.suggestions[1].koreanNuance || "",
-          category: raw.suggestions[1].category ?? first.category,
-          categoryLabelKo:
-            DEFAULT_CATEGORY_LABELS[raw.suggestions[1].category ?? first.category],
-        };
-        return [
-          {
-            category: first.category,
-            categoryLabelKo: first.categoryLabelKo,
-            items: [first, second],
-            source: "byok",
-          },
-          ...localSets,
-        ];
-      }
-      return localSets;
+      return [byokSet, ...localSets];
     } catch {
       return localSets;
     } finally {

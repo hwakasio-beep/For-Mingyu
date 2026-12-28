@@ -41,7 +41,9 @@ export const G2_PALETTE = {
   divider: "#1b241b",
   textPrimary: "#e8f5e6",
   textSecondary: "#9eb59c",
-  textMuted: "#627560",
+  // Brighter than the initial #627560 so 13-16px muted text stays legible on
+  // near-black G2 lenses in bright environments (~7.8:1 on #050705).
+  textMuted: "#89a887",
   accent: "#b9f5b0",
 } as const;
 

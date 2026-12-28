@@ -1,17 +1,17 @@
 import { FlashcardController } from "../core/flashcard-controller.js";
 import {
   G2_DISPLAY,
-  G2_GESTURE,
   G2_PALETTE,
   G2_TYPOGRAPHY,
   wrapForG2,
 } from "../core/g2-display.js";
 import type { FlashcardState, SmallTalkExpression } from "../types/smalltalk.js";
+import { attachManualTapGesture } from "./tap-gesture.js";
 
 /**
  * Renders the 576x288 Even G2 flashcard view inside a given container element.
- * Shares G2_TYPOGRAPHY (header 14px / footer 13px) and 280ms double-tap debounce
- * with the live Wingman hint view.
+ * Shares G2_TYPOGRAPHY (header 14px / footer 13px) and the manual 280ms
+ * double-tap detector (`tap-gesture.ts`) with the live Wingman hint view.
  */
 export function mountG2FlashcardView(
   container: HTMLElement,
@@ -35,54 +35,13 @@ export function mountG2FlashcardView(
     "ui-sans-serif, system-ui, -apple-system, 'Noto Sans KR', sans-serif";
   screen.style.userSelect = "none";
   screen.style.cursor = "pointer";
+  screen.style.overflow = "hidden";
+  screen.style.touchAction = "manipulation";
 
-  let downX = 0;
-  let downY = 0;
-  let ignoreTap = false;
-  let tapTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const onPointerDown = (event: PointerEvent) => {
-    downX = event.clientX;
-    downY = event.clientY;
-    ignoreTap = false;
-  };
-
-  const onPointerUp = (event: PointerEvent) => {
-    const distance = Math.hypot(event.clientX - downX, event.clientY - downY);
-    if (distance > G2_GESTURE.DRAG_IGNORE_PX) {
-      ignoreTap = true;
-    }
-  };
-
-  const onClick = () => {
-    if (ignoreTap) {
-      ignoreTap = false;
-      return;
-    }
-    if (tapTimer) return;
-    tapTimer = setTimeout(() => {
-      tapTimer = null;
-      controller.handleSingleTap();
-    }, G2_GESTURE.DOUBLE_TAP_DEBOUNCE_MS);
-  };
-
-  const onDoubleClick = (event: MouseEvent) => {
-    event.preventDefault();
-    if (ignoreTap) {
-      ignoreTap = false;
-      return;
-    }
-    if (tapTimer) {
-      clearTimeout(tapTimer);
-      tapTimer = null;
-    }
-    controller.handleDoubleTap();
-  };
-
-  screen.addEventListener("pointerdown", onPointerDown);
-  screen.addEventListener("pointerup", onPointerUp);
-  screen.addEventListener("click", onClick);
-  screen.addEventListener("dblclick", onDoubleClick);
+  const tapGesture = attachManualTapGesture(screen, {
+    onSingleTap: () => controller.handleSingleTap(),
+    onDoubleTap: () => controller.handleDoubleTap(),
+  });
 
   container.innerHTML = "";
   container.appendChild(screen);
@@ -159,14 +118,7 @@ export function mountG2FlashcardView(
 
   return () => {
     unsubscribe();
-    if (tapTimer) {
-      clearTimeout(tapTimer);
-      tapTimer = null;
-    }
-    screen.removeEventListener("pointerdown", onPointerDown);
-    screen.removeEventListener("pointerup", onPointerUp);
-    screen.removeEventListener("click", onClick);
-    screen.removeEventListener("dblclick", onDoubleClick);
+    tapGesture.dispose();
   };
 }
 

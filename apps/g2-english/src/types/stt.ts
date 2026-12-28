@@ -25,6 +25,18 @@ export interface SttPluginConfig {
   apiKey: string;
   languageMode: SttLanguageMode;
   endpointUrl?: string;
+  /** Max time (ms) to wait for the WebSocket to open before connect() rejects. Default 10000ms. */
+  connectTimeoutMs?: number;
+}
+
+/** Surfaced via `onError` for auth/config failures, server errors, and premature stream end. */
+export interface SttErrorEvent {
+  /** Machine-readable code (Soniox error_type/error_code or a client-side code). */
+  code: string;
+  message: string;
+  /** True when the stream cannot continue without reconnecting. */
+  fatal: boolean;
+  source?: "live" | "mock";
 }
 
 export interface SmallTalkSttAdapter {
@@ -32,6 +44,7 @@ export interface SmallTalkSttAdapter {
   connect(config: SttPluginConfig): Promise<void>;
   disconnect(): Promise<void>;
   onTranscript(listener: (event: SttTranscriptEvent) => void): () => void;
+  onError(listener: (event: SttErrorEvent) => void): () => void;
 }
 
 export interface ByokHintConfig {
@@ -39,7 +52,10 @@ export interface ByokHintConfig {
   model: string;
   /** Provided by user at runtime (BYOK). Stored locally only. */
   apiKey: string;
+  /** Must be an `https:` URL; anything else is rejected and falls back to local hints. */
   endpointUrl?: string;
+  /** Optional explicit host allowlist (exact, case-insensitive hostname match). */
+  allowedHosts?: readonly string[];
   timeoutMs?: number;
 }
 
