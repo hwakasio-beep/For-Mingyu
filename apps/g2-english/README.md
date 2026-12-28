@@ -78,13 +78,11 @@ apps/g2-english/
 
 ## Even Hub `.ehpk` 패키징 & CI
 
-[![G2 English CI](https://github.com/hwakasio-beep/For-Mingyu/actions/workflows/g2-english-ci.yml/badge.svg)](https://github.com/hwakasio-beep/For-Mingyu/actions/workflows/g2-english-ci.yml)
-
 - **매니페스트 (`app.json`)**: `package_id`는 `com.formingyu.g2english`, `edition`은 `202601`, `min_sdk_version`은 `0.0.16`, `entrypoint`는 `index.html`입니다. 권한은 `g2-microphone`과 `network`(Soniox STT 도메인 `https://stt-rt.soniox.com`, `wss://stt-rt.soniox.com`만 허용), 지원 언어는 `ko`, `en`입니다.
 - **`npm run build`**: `tsc --noEmit` 타입 검사 후 Vite(`vite.config.ts`, `base: './'`)가 `index.html`을 `dist/`로 빌드합니다. **패키징되는 앱은 여전히 Standalone Mock 데모(`index.html`)이며, Soniox 실시간 STT나 외부 LLM 호출은 실행되지 않습니다.**
 - **`npm run pack`**: `npm run build` 후 `evenhub pack app.json dist -o g2-english.ehpk --sdk-ver 0.0.16`으로 `apps/g2-english/g2-english.ehpk`를 만듭니다. 생성된 `*.ehpk`는 `.gitignore`로 커밋에서 제외됩니다.
 - **`npm run build:lib`**: `src/` TypeScript 라이브러리를 `dist/`로 컴파일(`tsc`)합니다.
-- **CI (`.github/workflows/g2-english-ci.yml`)**: `main` 푸시와 PR(`apps/g2-english/**`, 워크플로 파일 변경 시)에서 Node 22 / Python 3.12로 데이터셋 검증(시크릿 스캔 포함) → `npm install --no-package-lock` → `typecheck` → `build` → `pack`을 실행합니다.
+- **CI (수동 추가 가능)**: GitHub Actions 워크플로(`.github/workflows/g2-english-ci.yml`)는 현재 저장소에 포함되어 있지 않습니다. 필요하면 GitHub 웹 UI에서 해당 파일을 추가해 `main` 푸시와 PR(`apps/g2-english/**`, 워크플로 파일 변경 시)에서 Node 22 / Python 3.12로 데이터셋 검증(시크릿 스캔 포함) → `npm install --no-package-lock` → `typecheck` → `build` → `pack`을 실행할 수 있습니다.
 - **요구 사항**: Node `>=22.13.0` (Vite 8, `@evenrealities/evenhub-cli` 0.3.1 기준).
 
 ## 검증 명령어
