@@ -5,18 +5,22 @@
   "description": "Even G2 workplace small-talk English flashcard & wingman MVP (576x288 monochrome display)",
   "type": "module",
   "scripts": {
-    "build": "tsc",
+    "build": "tsc --noEmit && vite build",
+    "build:lib": "tsc",
     "typecheck": "tsc --noEmit",
     "validate:data": "python3 scripts/validate-dataset.py",
+    "pack": "npm run build && evenhub pack app.json dist -o g2-english.ehpk --sdk-ver 0.0.16",
     "test": "npm run validate:data && npm run typecheck"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16"
   },
   "devDependencies": {
-    "typescript": "^5.7.2"
+    "@evenrealities/evenhub-cli": "0.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^8.4.4"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.13.0"
   }
 }
