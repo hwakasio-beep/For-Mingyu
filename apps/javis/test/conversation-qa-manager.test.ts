@@ -224,3 +224,148 @@ test('ConversationQaManager: plain statements alone never show recommendation an
 
   assert.deepEqual(manager.answerSlots, ['', '']);
 });
+
+test('ConversationQaManager: keeps last 5 finalized turns and passes previous turns (excluding current question) to Gemini', async () => {
+  const receivedCalls: Array<{ q: string; lang?: string; recent?: unknown }> = [];
+  const mockGemini = {
+    generateConversationSuggestions: async (q: string, lang?: string, recent?: unknown) => {
+      receivedCalls.push({ q, lang, recent });
+      return ['Okay.', 'Let me check.'] as [string, string];
+    },
+  } as unknown as GeminiApiClient;
+
+  const manager = new ConversationQaManager({ geminiClient: mockGemini });
+
+  // Six finalized statements with translations -> buffer keeps only the last 5 (turns 2..6).
+  for (let i = 1; i <= 6; i++) {
+    await manager.handleTranscript({
+      text: `Statement ${i}`,
+      translation: `진술 ${i}`,
+      isFinal: true,
+      language: 'en',
+    });
+  }
+
+  assert.equal(manager.recentTurns.length, 5);
+  assert.deepEqual(
+    manager.recentTurns.map((t) => t.original),
+    ['Statement 2', 'Statement 3', 'Statement 4', 'Statement 5', 'Statement 6']
+  );
+  assert.equal(receivedCalls.length, 0); // plain statements never query Gemini
+
+  await manager.handleTranscript({
+    text: 'Yeah, that works?',
+    isFinal: true,
+    language: 'en',
+  });
+
+  assert.equal(receivedCalls.length, 1);
+  assert.equal(receivedCalls[0].q, 'Yeah, that works?');
+  assert.equal(receivedCalls[0].lang, 'en');
+  // Previous 5 finalized turns, oldest to newest, excluding the current question itself.
+  assert.deepEqual(receivedCalls[0].recent, [
+    { original: 'Statement 2', translation: '진술 2' },
+    { original: 'Statement 3', translation: '진술 3' },
+    { original: 'Statement 4', translation: '진술 4' },
+    { original: 'Statement 5', translation: '진술 5' },
+    { original: 'Statement 6', translation: '진술 6' },
+  ]);
+
+  // The question itself is recorded afterwards and the buffer stays capped at 5.
+  assert.deepEqual(
+    manager.recentTurns.map((t) => t.original),
+    ['Statement 3', 'Statement 4', 'Statement 5', 'Statement 6', 'Yeah, that works?']
+  );
+  assert.equal(manager.recentTurns[4].translation, undefined);
+});
+
+test('ConversationQaManager: skips Q&A suggestions for Korean (ko) utterances but keeps them in history', async () => {
+  let geminiCalls = 0;
+  const mockGemini = {
+    generateConversationSuggestions: async () => {
+      geminiCalls++;
+      return ['Should not be called', 'Never'] as [string, string];
+    },
+  } as unknown as GeminiApiClient;
+
+  const manager = new ConversationQaManager({ geminiClient: mockGemini });
+
+  // Explicit ko language hint with a question mark -> no Gemini call.
+  await manager.handleTranscript({
+    text: '이거 내일 가능해요?',
+    isFinal: true,
+    language: 'ko',
+  });
+  assert.equal(geminiCalls, 0);
+  assert.deepEqual(manager.answerSlots, ['', '']);
+  assert.equal(manager.latestConfirmedQuestion, null);
+
+  // No language hint from STT -> detected as ko -> still no Gemini call.
+  await manager.handleTranscript({
+    text: '어떻게 생각해?',
+    isFinal: true,
+  });
+  assert.equal(geminiCalls, 0);
+  assert.equal(manager.latestConfirmedQuestion, null);
+
+  // Korean turns are still recorded in recent-turn history (max 5).
+  assert.equal(manager.recentTurns.length, 2);
+  assert.equal(manager.recentTurns[0].original, '이거 내일 가능해요?');
+  assert.equal(manager.recentTurns[1].original, '어떻게 생각해?');
+});
+
+test('ConversationQaManager: arriving suggestion clears an earlier statement 5s timer', async () => {
+  const fakeTimer = new FakeTimer();
+  let callCount = 0;
+  let resolveSecond: (slots: [string, string]) => void = () => {};
+
+  const mockGemini = {
+    generateConversationSuggestions: async () => {
+      callCount++;
+      if (callCount === 1) {
+        return ['First A', 'First B'] as [string, string];
+      }
+      return await new Promise<[string, string]>((resolve) => {
+        resolveSecond = resolve;
+      });
+    },
+  } as unknown as GeminiApiClient;
+
+  const manager = new ConversationQaManager({
+    geminiClient: mockGemini,
+    autoHideMs: 5000,
+    setTimeoutFn: fakeTimer.setTimeout,
+    clearTimeoutFn: fakeTimer.clearTimeout,
+  });
+
+  await manager.handleTranscript({
+    text: 'First question?',
+    isFinal: true,
+    language: 'en',
+  });
+  assert.deepEqual(manager.answerSlots, ['First A', 'First B']);
+
+  // Second question is in-flight; meanwhile a plain statement starts a 5s countdown on the old answers.
+  const pendingSecond = manager.handleTranscript({
+    text: 'Second question?',
+    isFinal: true,
+    language: 'en',
+  });
+  await manager.handleTranscript({
+    text: 'Let me explain.',
+    isFinal: true,
+    language: 'en',
+  });
+  assert.equal(fakeTimer.pendingCount, 1);
+  fakeTimer.advanceTime(4000);
+
+  // The fresh reply arrives -> old 5s timer must be cleared.
+  resolveSecond(['Second A', 'Second B']);
+  await pendingSecond;
+  assert.deepEqual(manager.answerSlots, ['Second A', 'Second B']);
+  assert.equal(fakeTimer.pendingCount, 0);
+
+  // Past the original 5s deadline the fresh reply is still visible.
+  fakeTimer.advanceTime(2000);
+  assert.deepEqual(manager.answerSlots, ['Second A', 'Second B']);
+});

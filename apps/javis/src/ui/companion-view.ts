@@ -30,6 +30,8 @@ With Page Pro Max remote integration, speaker paging is debounced with zero jitt
 The 576x288 green OLED display guarantees zero overlap and crystal-clear waveguide readability.
 Thank you for joining our demonstration today.`;
 
+const MAX_CONVERSATION_LOG_ENTRIES = 50;
+
 export interface CompanionViewOptions {
   sessionManager?: SttSessionManager;
   geminiClient?: GeminiApiClient;
@@ -69,6 +71,9 @@ export function mountCompanionView(
 
   // Preload initial script into Gemini context
   geminiClient.preloadPresentationScript(SAMPLE_PRESENTATION_SCRIPT);
+
+  // Phone companion scrollable conversation history: in-memory only (never persisted).
+  const conversationTurns: Array<{ original: string; translation?: string }> = [];
 
   // In-memory conversation state for layout modeling
   const conversationState: ConversationDisplayState = {
@@ -142,10 +147,14 @@ export function mountCompanionView(
             isFinal: event.isFinal,
           }
         );
+        if (event.isFinal && event.text.trim()) {
+          appendConversationTurn(event.text.trim(), event.translation?.trim() || undefined);
+        }
         void conversationQaManager.handleTranscript({
           text: event.text,
           isFinal: event.isFinal,
           language: event.language,
+          translation: event.translation,
         });
         render();
       } else if (currentMode === 'presentation') {
@@ -415,8 +424,30 @@ export function mountCompanionView(
         <div style="font-weight:600;color:#e6eaee;">대화 모드 (en/ja/zh ↔ ko)</div>
         <div>
           대화 모드에서는 Page Pro Max 원격 리모컨 입력이 비활성화되며 오동작을 0건으로 방지합니다.<br/>
-          (2줄 롤링 STT 스트리밍 및 Gemini 실시간 추천 답변 생성은 Part 2/3·3/3에서 연결됩니다)
+          안경: 원문 1줄 + 번역 1줄 + 답변 2개 · 최근 5문장 문맥 반영
         </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:4px;">
+          <span style="font-size:12px;font-weight:600;color:#e6eaee;">대화 기록 (최근 50줄 · 폰 메모리 전용, 저장 안 함)</span>
+          <button id="btnClearConversationLog" type="button" style="
+            flex-shrink: 0;
+            padding: 3px 10px;
+            border-radius: 8px;
+            border: 1px solid #30373f;
+            background: #101316;
+            color: #929ca6;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+          ">지우기</button>
+        </div>
+        <div id="conversationLogList" role="log" aria-live="polite" aria-label="대화 기록" style="
+          max-height: 180px;
+          overflow-y: auto;
+          background: #101316;
+          border: 1px solid #262b31;
+          border-radius: 10px;
+          padding: 2px 4px;
+        "></div>
       </section>
 
       <!-- Settings Area: Sensitivity, STT engine, API keys -->
@@ -580,6 +611,8 @@ export function mountCompanionView(
   const scriptFileInput = container.querySelector('#scriptFileInput') as HTMLInputElement;
   const scriptFileStatus = container.querySelector('#scriptFileStatus') as HTMLElement;
   const conversationInfoPanel = container.querySelector('#conversationInfoPanel') as HTMLElement;
+  const conversationLogList = container.querySelector('#conversationLogList') as HTMLElement;
+  const btnClearConversationLog = container.querySelector('#btnClearConversationLog') as HTMLButtonElement;
   const btnEyesFreePrev = container.querySelector('#btnEyesFreePrev') as HTMLButtonElement;
   const btnEyesFreeNext = container.querySelector('#btnEyesFreeNext') as HTMLButtonElement;
   const btnEyesFreeStop = container.querySelector('#btnEyesFreeStop') as HTMLButtonElement;
@@ -597,6 +630,49 @@ export function mountCompanionView(
   keySonioxInput.value = apiKeys.soniox;
   keyDeepgramInput.value = apiKeys.deepgram;
   keyGeminiInput.value = apiKeys.gemini;
+
+  function escapeHtml(value: string): string {
+    return value
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function renderConversationLog(): void {
+    if (conversationTurns.length === 0) {
+      conversationLogList.innerHTML =
+        '<div style="font-size:12px;color:#6f7a84;padding:8px 6px;">아직 기록된 대화가 없습니다.</div>';
+      return;
+    }
+    conversationLogList.innerHTML = conversationTurns
+      .map(
+        (turn) =>
+          `<div style="padding:6px 6px;border-bottom:1px solid #1d2226;">` +
+          `<div style="font-size:13px;color:#e6eaee;line-height:1.35;word-break:break-word;">${escapeHtml(turn.original)}</div>` +
+          (turn.translation
+            ? `<div style="font-size:12px;color:#b9f5b0;line-height:1.35;word-break:break-word;">↳ ${escapeHtml(turn.translation)}</div>`
+            : '') +
+          `</div>`
+      )
+      .join('');
+    // Auto-scroll to the newest entry at the bottom.
+    conversationLogList.scrollTop = conversationLogList.scrollHeight;
+  }
+
+  function appendConversationTurn(original: string, translation?: string): void {
+    conversationTurns.push({ original, translation });
+    if (conversationTurns.length > MAX_CONVERSATION_LOG_ENTRIES) {
+      conversationTurns.splice(0, conversationTurns.length - MAX_CONVERSATION_LOG_ENTRIES);
+    }
+    renderConversationLog();
+  }
+
+  function clearConversationLog(): void {
+    conversationTurns.length = 0;
+    renderConversationLog();
+  }
 
   function render(): void {
     const isPresentation = currentMode === 'presentation';
@@ -674,6 +750,9 @@ export function mountCompanionView(
   btnStartRealtime.addEventListener('click', async () => {
     if (isRunningRealtime) {
       isRunningRealtime = false;
+      if (currentMode === 'conversation') {
+        clearConversationLog();
+      }
       await sessionManager.stop();
       render();
       return;
@@ -731,6 +810,10 @@ export function mountCompanionView(
 
   btnEyesFreeNext.addEventListener('click', () => {
     remoteController.triggerCommand('next', 'touch');
+  });
+
+  btnClearConversationLog.addEventListener('click', () => {
+    clearConversationLog();
   });
 
   btnEyesFreeStop.addEventListener('click', () => {
@@ -893,6 +976,7 @@ export function mountCompanionView(
   });
 
   // Initial render
+  renderConversationLog();
   render();
 
   return {

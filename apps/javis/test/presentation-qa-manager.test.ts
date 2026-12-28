@@ -155,6 +155,59 @@ test('PresentationQaManager: remote "next" command dismisses overlay immediately
   assert.equal(fakeTimer.pendingCount, 0);
 });
 
+test('PresentationQaManager: pressing next while Gemini request is in-flight drops the late reply', async () => {
+  const fakeTimer = new FakeTimer();
+  let resolveAnswer: (value: {
+    koreanMeaning: string;
+    recommendedAnswer: string;
+    isGrounded: boolean;
+  }) => void = () => {};
+  let overlayShownCount = 0;
+
+  const mockGemini = {
+    generatePresentationAnswer: () =>
+      new Promise<{ koreanMeaning: string; recommendedAnswer: string; isGrounded: boolean }>(
+        (resolve) => {
+          resolveAnswer = resolve;
+        }
+      ),
+  } as unknown as GeminiApiClient;
+
+  const manager = new PresentationQaManager({
+    geminiClient: mockGemini,
+    autoHideMs: 12000,
+    setTimeoutFn: fakeTimer.setTimeout,
+    clearTimeoutFn: fakeTimer.clearTimeout,
+    onOverlayChange: (overlay) => {
+      if (overlay !== null) {
+        overlayShownCount++;
+      }
+    },
+  });
+
+  const pending = manager.handleTranscript({
+    text: 'What is the roadmap?',
+    isFinal: true,
+  });
+
+  // Page Pro Max "next" is pressed while Gemini is still answering.
+  assert.equal(manager.handleRemoteCommand('next'), false);
+  assert.equal(fakeTimer.pendingCount, 0);
+
+  resolveAnswer({
+    koreanMeaning: '로드맵은?',
+    recommendedAnswer: 'Late answer.',
+    isGrounded: true,
+  });
+  await pending;
+
+  // The late reply must not appear on the next slide.
+  assert.equal(overlayShownCount, 0);
+  assert.equal(manager.isOverlayActive(), false);
+  assert.equal(manager.overlay, null);
+  assert.equal(fakeTimer.pendingCount, 0);
+});
+
 test('PresentationQaManager: plain statements or interim utterances do not open overlay', async () => {
   let callCount = 0;
   const mockGemini = {

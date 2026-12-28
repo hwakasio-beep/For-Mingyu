@@ -243,6 +243,138 @@ test('GeminiApiClient: translateToKorean translates text and falls back on error
   assert.equal(fallbackResult, 'Original English text');
 });
 
+test('GeminiApiClient: sends API key via x-goog-api-key header and never in URL query', async () => {
+  const secret = 'secret_gemini_key_123';
+  let capturedUrl = '';
+  let capturedInit: RequestInit | undefined;
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({ line1: 'Yes.', line2: 'No.' }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedInit = init;
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: secret, fetchFn: spyFetch });
+  await client.generateConversationSuggestions('Can we start?', 'en');
+
+  assert.ok(
+    capturedUrl.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash')
+  );
+  assert.ok(capturedUrl.endsWith(':generateContent'));
+  assert.equal(capturedUrl.includes('?key='), false);
+  assert.equal(capturedUrl.includes('key='), false);
+  assert.equal(capturedUrl.includes(secret), false);
+  const headers = capturedInit?.headers as Record<string, string>;
+  assert.equal(headers['x-goog-api-key'], secret);
+  assert.equal(headers['Content-Type'], 'application/json');
+});
+
+test('GeminiApiClient: includes recent conversation context block in en/ja/zh prompts', async () => {
+  const prompts: string[] = [];
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({ line1: '네.', line2: '아니요.' }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    prompts.push(body.contents[0].parts[0].text);
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  const recentTurns = [
+    { original: 'We should launch on Friday.', translation: '우리는 금요일에 출시해야 해요.' },
+    { original: 'Do you agree?', translation: '동의하세요?' },
+  ];
+
+  await client.generateConversationSuggestions('Yeah, that works?', 'en', recentTurns);
+  await client.generateConversationSuggestions('大丈夫？', 'ja', recentTurns);
+  await client.generateConversationSuggestions('可以吗？', 'zh', recentTurns);
+
+  assert.equal(prompts.length, 3);
+  for (const prompt of prompts) {
+    assert.ok(prompt.includes('Recent conversation context (oldest to newest):'));
+    assert.ok(prompt.includes('- We should launch on Friday. (KO: 우리는 금요일에 출시해야 해요.)'));
+    assert.ok(prompt.includes('- Do you agree? (KO: 동의하세요?)'));
+    assert.ok(
+      prompt.indexOf('Recent conversation context (oldest to newest):') <
+        prompt.indexOf('The partner asked in')
+    );
+  }
+  assert.ok(prompts[0].includes('The partner asked in English: "Yeah, that works?"'));
+  assert.ok(prompts[1].includes('The partner asked in Japanese: "大丈夫？"'));
+  assert.ok(prompts[2].includes('The partner asked in Chinese: "可以吗？"'));
+
+  // Even if more than 5 turns are passed, only the last 5 are included.
+  prompts.length = 0;
+  const sixTurns = Array.from({ length: 6 }, (_, i) => ({ original: `Turn ${i + 1}` }));
+  await client.generateConversationSuggestions('Latest?', 'en', sixTurns);
+  assert.equal(prompts[0].includes('- Turn 1\n'), false);
+  assert.ok(prompts[0].includes('- Turn 2\n'));
+  assert.ok(prompts[0].includes('- Turn 6\n'));
+});
+
+test('GeminiApiClient: omits context block when no recent turns are passed (backward compatible)', async () => {
+  let capturedPrompt = '';
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [{ text: JSON.stringify({ line1: 'Yes.', line2: 'No.' }) }],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    capturedPrompt = JSON.parse(String(init?.body)).contents[0].parts[0].text;
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  const [line1, line2] = await client.generateConversationSuggestions('Is it ready?', 'en');
+
+  assert.equal(line1, 'Yes.');
+  assert.equal(line2, 'No.');
+  assert.equal(capturedPrompt.includes('Recent conversation context'), false);
+  assert.ok(capturedPrompt.includes('The partner asked in English: "Is it ready?"'));
+});
+
 test('GeminiApiClient: error messages scrub the API key', async () => {
   const secret = 'AIzaSySecretApiKey999';
   const failingFetch: typeof fetch = (async () => {

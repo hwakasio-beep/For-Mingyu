@@ -359,9 +359,9 @@ test('DeepgramSttClient: authenticates via subprotocol and maps is_final', async
   client.onTranscript((t) => transcripts.push(t));
 
   // Hook test
-  let hookCalledWith = '';
+  const hookCalls: string[] = [];
   client.setTranslationHook(async (text) => {
-    hookCalledWith = text;
+    hookCalls.push(text);
     return `[번역] ${text}`;
   });
 
@@ -375,7 +375,7 @@ test('DeepgramSttClient: authenticates via subprotocol and maps is_final', async
   assert.ok(endpointUsed.includes('model=nova-3'));
   assert.ok(endpointUsed.includes('language=en'));
 
-  // Interim transcript (is_final: false)
+  // Interim transcript (is_final: false) -> emitted immediately WITHOUT calling the translation hook
   activeWs!.emit('message', {
     data: JSON.stringify({
       is_final: false,
@@ -390,10 +390,10 @@ test('DeepgramSttClient: authenticates via subprotocol and maps is_final', async
   assert.equal(transcripts.length, 1);
   assert.equal(transcripts[0].text, 'Hello world interim');
   assert.equal(transcripts[0].isFinal, false);
-  assert.equal(transcripts[0].translation, '[번역] Hello world interim');
-  assert.equal(hookCalledWith, 'Hello world interim');
+  assert.equal(transcripts[0].translation, undefined);
+  assert.deepEqual(hookCalls, []);
 
-  // Final transcript (is_final: true)
+  // Final transcript (is_final: true) -> translation hook called exactly once
   activeWs!.emit('message', {
     data: JSON.stringify({
       is_final: true,
@@ -408,6 +408,8 @@ test('DeepgramSttClient: authenticates via subprotocol and maps is_final', async
   assert.equal(transcripts.length, 2);
   assert.equal(transcripts[1].text, 'Hello world final statement');
   assert.equal(transcripts[1].isFinal, true);
+  assert.equal(transcripts[1].translation, '[번역] Hello world final statement');
+  assert.deepEqual(hookCalls, ['Hello world final statement']);
 
   // Disconnect sends CloseStream frame
   await client.disconnect();
@@ -416,4 +418,70 @@ test('DeepgramSttClient: authenticates via subprotocol and maps is_final', async
     typeof msg === 'string' && msg.includes('CloseStream')
   );
   assert.equal(closeStreamSent, true);
+});
+
+test('DeepgramSttClient: late out-of-order translation response never overwrites a newer transcript', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({
+    webSocketClass: MockDeepgramWs as any,
+  });
+
+  const transcripts: SttTranscriptEvent[] = [];
+  client.onTranscript((t) => transcripts.push(t));
+
+  const pending: Array<{ text: string; resolve: (translation: string) => void }> = [];
+  let hookCalls = 0;
+  client.setTranslationHook(
+    (text) =>
+      new Promise<string>((resolve) => {
+        hookCalls++;
+        pending.push({ text, resolve });
+      })
+  );
+
+  await client.connect({
+    apiKey: 'deepgram-secret-key',
+    mode: 'conversation',
+  });
+
+  // Two finalized utterances arrive back-to-back; translations resolve out of order.
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      is_final: true,
+      channel: { alternatives: [{ transcript: 'First final' }] },
+    }),
+  });
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      is_final: true,
+      channel: { alternatives: [{ transcript: 'Second final' }] },
+    }),
+  });
+
+  assert.equal(hookCalls, 2);
+  assert.equal(transcripts.length, 0);
+
+  // Newer translation resolves first -> emitted.
+  pending[1].resolve('[번역] Second final');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].text, 'Second final');
+  assert.equal(transcripts[0].translation, '[번역] Second final');
+
+  // Older translation resolves late -> dropped, never overwrites the newer transcript.
+  pending[0].resolve('[번역] First final');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].text, 'Second final');
+
+  await client.disconnect();
 });

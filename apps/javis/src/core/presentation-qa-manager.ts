@@ -66,6 +66,10 @@ export class PresentationQaManager {
    */
   public handleRemoteCommand(command: RemoteCommand): boolean {
     if (command === 'next') {
+      // Invalidate any in-flight Gemini request and cancel its timer so a late reply
+      // never pops onto the next slide.
+      this._activeRequestId++;
+      this.clearTimer();
       return this.dismissOverlay();
     }
     return false;

@@ -26,6 +26,32 @@ export interface ConversationSuggestionResponse {
   line2: string;
 }
 
+/** Compact representation of one finalized conversation turn for prompt context. */
+export interface ConversationContextTurn {
+  original: string;
+  translation?: string;
+}
+
+const MAX_PROMPT_CONTEXT_TURNS = 5;
+
+function buildRecentContextBlock(recentTurns?: ConversationContextTurn[]): string {
+  if (!recentTurns || recentTurns.length === 0) {
+    return '';
+  }
+  const lines = recentTurns
+    .filter((turn) => Boolean(turn && turn.original && turn.original.trim()))
+    .slice(-MAX_PROMPT_CONTEXT_TURNS)
+    .map((turn) => {
+      const original = turn.original.replace(/[\r\n]+/g, ' ').trim();
+      const translation = turn.translation?.replace(/[\r\n]+/g, ' ').trim();
+      return translation ? `- ${original} (KO: ${translation})` : `- ${original}`;
+    });
+  if (lines.length === 0) {
+    return '';
+  }
+  return `Recent conversation context (oldest to newest):\n${lines.join('\n')}\n\n`;
+}
+
 interface GeminiContentResponse {
   candidates?: Array<{
     content?: {
@@ -100,7 +126,9 @@ export class GeminiApiClient {
       throw new Error('Fetch API is not available in the current runtime environment.');
     }
 
-    const endpoint = `${GEMINI_API_BASE_URL}/${encodeURIComponent(this._model)}:generateContent?key=${encodeURIComponent(this._apiKey)}`;
+    // Send the API key in the `x-goog-api-key` header (never in the URL query string)
+    // so it does not leak into network logs, proxies, or browser history.
+    const endpoint = `${GEMINI_API_BASE_URL}/${encodeURIComponent(this._model)}:generateContent`;
 
     const controller = new AbortController();
     const timer = setTimeout(() => {
@@ -133,6 +161,7 @@ export class GeminiApiClient {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-goog-api-key': this._apiKey,
         },
         body: JSON.stringify(bodyPayload),
         signal: controller.signal,
@@ -175,12 +204,16 @@ export class GeminiApiClient {
    */
   public async generateConversationSuggestions(
     question: string,
-    language: SupportedQuestionLanguage = 'en'
+    language: SupportedQuestionLanguage = 'en',
+    recentTurns?: ConversationContextTurn[]
   ): Promise<[string, string]> {
     const trimmedQuestion = question.trim();
     if (!trimmedQuestion) {
       return ['', ''];
     }
+
+    // Compact context block shared by the en / ja / zh prompts (empty when no history).
+    const contextBlock = buildRecentContextBlock(recentTurns);
 
     const schema = {
       type: 'OBJECT',
@@ -201,6 +234,7 @@ export class GeminiApiClient {
         'Never include Japanese Kanji/Kana, English, or Korean translations. Strictly pure Korean letters only. Max 20 characters per line.';
 
       prompt =
+        contextBlock +
         `The partner asked in Japanese: "${trimmedQuestion}"\n` +
         'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
         'line1: Positive response (e.g., 하잇, 다이죠부데스 or 료카이데스)\n' +
@@ -212,6 +246,7 @@ export class GeminiApiClient {
         'Never include Chinese Hanzi, Pinyin, English, or Korean translations. Strictly pure Korean letters only. Max 20 characters per line.';
 
       prompt =
+        contextBlock +
         `The partner asked in Chinese: "${trimmedQuestion}"\n` +
         'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
         'line1: Positive response (e.g., 하오더, 메이원티 or 쉐이, 커이)\n' +
@@ -224,6 +259,7 @@ export class GeminiApiClient {
         'Each line must be under 34 characters. No quotes, no Korean translations, no subtitles.';
 
       prompt =
+        contextBlock +
         `The partner asked in English: "${trimmedQuestion}"\n` +
         'Generate exactly 2 short English responses:\n' +
         'line1: Direct affirmative answer\n' +

@@ -46,6 +46,9 @@ export class DeepgramSttClient implements SttStreamingClient {
   private _errorSurfaced = false;
   private _apiKey = '';
   private _translationHook?: TranslationHook;
+  /** Monotonic per-message sequence used to drop late out-of-order translations. */
+  private _messageSeq = 0;
+  private _lastEmittedSeq = 0;
 
   private readonly _listeners = new Set<(event: SttTranscriptEvent) => void>();
   private readonly _errorListeners = new Set<(event: SttErrorEvent) => void>();
@@ -105,6 +108,8 @@ export class DeepgramSttClient implements SttStreamingClient {
     this._socket = ws;
     this._connected = false;
     this._errorSurfaced = false;
+    this._messageSeq = 0;
+    this._lastEmittedSeq = 0;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -332,19 +337,37 @@ export class DeepgramSttClient implements SttStreamingClient {
     if (!text) return;
 
     const isFinal = payload.is_final === true;
+    const seq = ++this._messageSeq;
 
-    // Connect translation hook placeholder if present
-    if (this._translationHook) {
+    // Never run the (costly) translation hook on interim partial utterances, and only
+    // translate finalized sentences when a hook is present (e.g. Gemini for Deepgram).
+    if (isFinal && this._translationHook) {
       this._translationHook(text)
         .then((translation) => {
-          this.emitTranscript(text, isFinal, translation);
+          this.emitIfFresh(seq, text, isFinal, translation);
         })
         .catch(() => {
-          this.emitTranscript(text, isFinal);
+          this.emitIfFresh(seq, text, isFinal);
         });
       return;
     }
 
-    this.emitTranscript(text, isFinal);
+    this.emitIfFresh(seq, text, isFinal);
+  }
+
+  /**
+   * Emits a transcript only if no newer message has already been emitted, so a late
+   * translation response can never overwrite a fresher transcript.
+   */
+  private emitIfFresh(
+    seq: number,
+    text: string,
+    isFinal: boolean,
+    translation?: string
+  ): void {
+    if (this._socket === null) return;
+    if (seq <= this._lastEmittedSeq) return;
+    this._lastEmittedSeq = seq;
+    this.emitTranscript(text, isFinal, translation);
   }
 }
