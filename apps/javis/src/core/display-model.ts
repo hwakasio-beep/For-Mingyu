@@ -224,6 +224,16 @@ export function renderConversation(
     }))
     .filter((block) => block.need > 0);
 
+  // Defensive: if the "translation" is just the original sentence echoed back
+  // (e.g. a failed translation), show the sentence once instead of twice.
+  if (
+    rollingBlocks.length === 2 &&
+    rollingBlocks[0].text.length > 0 &&
+    rollingBlocks[0].text === rollingBlocks[1].text
+  ) {
+    rollingBlocks.splice(0, 1);
+  }
+
   const answerBlocks: Block[] = state.answerSlots
     .map((text, idx) => ({
       text: (text ?? '').trim(),

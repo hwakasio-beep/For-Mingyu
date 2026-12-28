@@ -11,6 +11,9 @@ import { toExactPcmArrayBuffer } from './pcm-buffer.ts';
 
 export const DEEPGRAM_WS_BASE_URL = 'wss://api.deepgram.com/v1/listen';
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+/** Non-fatal notice when Gemini returned no Korean translation for a final utterance. */
+export const DEEPGRAM_TRANSLATION_ERROR_CODE = 'translation_failed';
+export const DEEPGRAM_TRANSLATION_ERROR_MESSAGE = '번역 오류: 번역 결과를 받지 못했습니다.';
 
 /**
  * Resolves the Deepgram `language` query parameter from the selected mode or
@@ -280,7 +283,10 @@ export class DeepgramSttClient implements SttStreamingClient {
     fatal = false
   ): void {
     if (this._socket !== ws && this._socket !== null) return;
-    this._errorSurfaced = true;
+    // Only a fatal error suppresses the later 'connection_closed' notice.
+    if (fatal) {
+      this._errorSurfaced = true;
+    }
     const sanitizedMsg = sanitizeMessage(rawMessage, [this._apiKey]);
     const event: SttErrorEvent = {
       code,
@@ -353,10 +359,30 @@ export class DeepgramSttClient implements SttStreamingClient {
     if (isFinal && this._translationHook) {
       this._translationHook(text)
         .then((translation) => {
-          this.emitIfFresh(seq, text, isFinal, translation);
+          const cleaned = typeof translation === 'string' ? translation.trim() : '';
+          if (!cleaned) {
+            // Failed/empty translation: never duplicate the original as a translation.
+            this.emitIfFresh(seq, text, isFinal, undefined);
+            this.surfaceError(
+              ws,
+              DEEPGRAM_TRANSLATION_ERROR_CODE,
+              DEEPGRAM_TRANSLATION_ERROR_MESSAGE,
+              false
+            );
+            return;
+          }
+          this.emitIfFresh(seq, text, isFinal, cleaned);
         })
-        .catch(() => {
-          this.emitIfFresh(seq, text, isFinal);
+        .catch((err: unknown) => {
+          this.emitIfFresh(seq, text, isFinal, undefined);
+          const reason =
+            err instanceof Error && err.message.trim()
+              ? err.message.trim()
+              : DEEPGRAM_TRANSLATION_ERROR_MESSAGE;
+          const message = reason.startsWith('번역 오류:')
+            ? reason
+            : `번역 오류: ${reason}`;
+          this.surfaceError(ws, DEEPGRAM_TRANSLATION_ERROR_CODE, message, false);
         });
       return;
     }

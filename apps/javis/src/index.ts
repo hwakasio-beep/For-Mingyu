@@ -147,6 +147,8 @@ export {
 
 export {
   DEEPGRAM_WS_BASE_URL,
+  DEEPGRAM_TRANSLATION_ERROR_CODE,
+  DEEPGRAM_TRANSLATION_ERROR_MESSAGE,
   DeepgramSttClient,
   resolveDeepgramLanguage,
   type DeepgramAlternative,
@@ -207,6 +209,8 @@ export {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_REQUEST_TIMEOUT_MS,
   PRESENTATION_OFF_SCRIPT_FALLBACK,
+  TRANSLATION_ERROR_PREFIX,
+  TRANSLATION_EMPTY_MESSAGE,
   buildKnowledgeContextBlock,
   buildThinkingConfig,
   type ConversationSuggestionResponse,

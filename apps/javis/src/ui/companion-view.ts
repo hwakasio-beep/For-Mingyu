@@ -108,6 +108,22 @@ export function mountCompanionView(
       apiKey: apiKeys.gemini,
     });
 
+  // Latest translation failure reason for the current utterance (shown once as
+  // a non-fatal phone banner instead of duplicating the original sentence).
+  let lastTranslationNotice: string | null = null;
+  if (typeof geminiClient.setOnTranslationError === 'function') {
+    geminiClient.setOnTranslationError((message) => {
+      lastTranslationNotice = message;
+      currentGuidance = message;
+      render();
+    });
+  }
+
+  async function translateToKoreanWithNotice(text: string, src?: string): Promise<string> {
+    lastTranslationNotice = null;
+    return await geminiClient.translateToKorean(text, src);
+  }
+
   // Preload initial script into Gemini context
   geminiClient.preloadPresentationScript(SAMPLE_PRESENTATION_SCRIPT);
 
@@ -240,6 +256,11 @@ export function mountCompanionView(
       }
       render();
     },
+    onNotice: (noticeMessage) => {
+      currentGuidance = lastTranslationNotice ?? noticeMessage;
+      lastTranslationNotice = null;
+      render();
+    },
   });
 
   container.innerHTML = `
@@ -279,7 +300,7 @@ export function mountCompanionView(
           <span>EVEN G2 OLED DISPLAY PREVIEW (576 × 288)</span>
           <span id="previewPageIndicator">P. 1 / 2</span>
         </div>
-        <div style="max-width:100%;overflow-x:auto;" id="g2PreviewMount"></div>
+        <div style="width:100%;max-width:576px;" id="g2PreviewMount"></div>
       </section>
 
       <!-- Mode Toggle -->
@@ -946,9 +967,9 @@ export function mountCompanionView(
 
     // Connect Gemini translation hook for Deepgram, or clear for Soniox native translation
     if (currentStt === 'deepgram') {
-      sessionManager.setTranslationHook(async (text, src) => {
-        return await geminiClient.translateToKorean(text, src);
-      });
+      sessionManager.setTranslationHook(async (text, src) =>
+        translateToKoreanWithNotice(text, src)
+      );
     } else {
       sessionManager.setTranslationHook(undefined);
     }
@@ -1224,9 +1245,9 @@ export function mountCompanionView(
 
   btnSttDeepgram.addEventListener('click', () => {
     currentStt = 'deepgram';
-    sessionManager.setTranslationHook(async (text, src) => {
-      return await geminiClient.translateToKorean(text, src);
-    });
+    sessionManager.setTranslationHook(async (text, src) =>
+      translateToKoreanWithNotice(text, src)
+    );
     btnSttDeepgram.style.border = '1px solid #b9f5b0';
     btnSttDeepgram.style.background = 'rgba(185, 245, 176, 0.12)';
     btnSttDeepgram.style.color = '#b9f5b0';

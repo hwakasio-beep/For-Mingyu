@@ -2,12 +2,27 @@ import { createSafeError, sanitizeMessage } from '../security/masking.ts';
 import type { SupportedQuestionLanguage } from '../core/question-detector.ts';
 
 export const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+/**
+ * Active low-latency model. Google deprecated `gemini-2.5-flash` on 2026-12-01
+ * and auto-routes it to `gemini-3.5-flash-lite`, where the old
+ * `thinkingBudget: 0` becomes a breaking API error (thinking_level replaced
+ * thinking_budget). Pin the replacement model explicitly.
+ */
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 4000;
 /** Concise 2-line JSON answers fit easily; 1024 avoids truncation. */
 export const GEMINI_MAX_OUTPUT_TOKENS = 1024;
 /** Safe Korean error when Gemini returns an unparseable / malformed payload. */
 export const GEMINI_MALFORMED_RESPONSE_MESSAGE = 'Gemini 응답을 해석하지 못했습니다.';
+/** Prefix for a user-visible non-fatal notice when translation fails. */
+export const TRANSLATION_ERROR_PREFIX = '번역 오류: ';
+/** Notice text when Gemini answered successfully but returned no translation. */
+export const TRANSLATION_EMPTY_MESSAGE = '번역 결과가 비어 있습니다.';
+
+/** True for Gemini 3.x and later model ids (dot/dash/underscore/slash separated). */
+function isGemini3OrLater(model: string): boolean {
+  return /^gemini-(?:[3-9]|[1-9]\d+)(?:[.\-_/]|$)/.test(model.trim().toLowerCase());
+}
 
 /**
  * Builds generationConfig.thinkingConfig for the selected model.
@@ -15,14 +30,15 @@ export const GEMINI_MALFORMED_RESPONSE_MESSAGE = 'Gemini 응답을 해석하지 
  *   so internal thinking never eats the answer budget or adds latency.
  * - Gemini 2.5 Pro cannot disable thinking (budget 0 -> 400) -> omitted.
  * - Gemini 3+ models deprecated thinkingBudget; use thinkingLevel 'low',
- *   which every Gemini 3.x model supports (including gemini-3.8-flash).
+ *   which every Gemini 3.x model supports (including gemini-3.5-flash-lite
+ *   and gemini-3.8-flash).
  */
 export function buildThinkingConfig(model: string): Record<string, unknown> | null {
   const normalized = model.trim().toLowerCase();
   if (normalized.startsWith('gemini-2.5')) {
     return /(^|[-_/])pro([-_/]|$)/.test(normalized) ? null : { thinkingBudget: 0 };
   }
-  if (/^gemini-(?:[3-9]|[1-9]\d+)(?:[.\-_/]|$)/.test(normalized)) {
+  if (isGemini3OrLater(normalized)) {
     return { thinkingLevel: 'low' };
   }
   return null;
@@ -36,6 +52,11 @@ export interface GeminiClientOptions {
   model?: string;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
+  /**
+   * Optional non-fatal notice callback for failed/empty Korean translations.
+   * Receives a safe Korean message such as "번역 오류: …".
+   */
+  onTranslationError?: (message: string) => void;
 }
 
 export interface PresentationQaResponse {
@@ -143,6 +164,7 @@ export class GeminiApiClient {
   private _timeoutMs: number;
   private _fetchFn: typeof fetch;
   private _preloadedScript: string = '';
+  private _onTranslationError?: (message: string) => void;
 
   constructor(options: GeminiClientOptions = {}) {
     this._apiKey = options.apiKey?.trim() ?? '';
@@ -151,6 +173,11 @@ export class GeminiApiClient {
     this._fetchFn =
       options.fetchFn ??
       (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : (null as unknown as typeof fetch));
+    this._onTranslationError = options.onTranslationError;
+  }
+
+  public setOnTranslationError(handler?: (message: string) => void): void {
+    this._onTranslationError = handler;
   }
 
   public setApiKey(apiKey: string): void {
@@ -206,11 +233,15 @@ export class GeminiApiClient {
     }, this._timeoutMs);
 
     const generationConfig: Record<string, unknown> = {
-      temperature: 0.1,
       maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
       responseMimeType: 'application/json',
       responseSchema: schema,
     };
+    // Gemini 3.x deprecated sampling parameters (temperature is ignored and
+    // later models reject it), so only send it for Gemini 2.5 and earlier.
+    if (!isGemini3OrLater(this._model)) {
+      generationConfig.temperature = 0.1;
+    }
     const thinkingConfig = buildThinkingConfig(this._model);
     if (thinkingConfig) {
       generationConfig.thinkingConfig = thinkingConfig;
@@ -502,6 +533,11 @@ export class GeminiApiClient {
 
   /**
    * Fast text translation to Korean for Deepgram real-time stream.
+   *
+   * Returns '' when the request fails or the model returns no translation —
+   * never the original English sentence — so the UI cannot show the source
+   * text twice pretending one copy is a translation. A non-fatal reason is
+   * reported through the optional onTranslationError callback.
    */
   public async translateToKorean(
     text: string,
@@ -533,10 +569,28 @@ export class GeminiApiClient {
       );
 
       const translation = parsed?.translation?.replace(/[\r\n]+/g, ' ').trim();
-      return translation || trimmed;
+      if (!translation) {
+        this.notifyTranslationError(TRANSLATION_EMPTY_MESSAGE);
+        return '';
+      }
+      return translation;
+    } catch (err: unknown) {
+      const reason =
+        err instanceof Error && err.message.trim()
+          ? err.message.trim()
+          : '번역 요청에 실패했습니다.';
+      this.notifyTranslationError(reason);
+      return '';
+    }
+  }
+
+  /** Surfaces a non-fatal translation failure notice without throwing. */
+  private notifyTranslationError(reason: string): void {
+    if (!this._onTranslationError) return;
+    try {
+      this._onTranslationError(`${TRANSLATION_ERROR_PREFIX}${reason}`);
     } catch {
-      // Fallback: return original text if translation fails
-      return trimmed;
+      // A listener failure must never break the STT pipeline.
     }
   }
 }
