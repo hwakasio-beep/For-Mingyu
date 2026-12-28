@@ -17,7 +17,7 @@ import {
   processScriptFile,
 } from '../core/script-loader.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
-import { updateRollingLines } from './rolling-lines.ts';
+import { updatePairRollingLines } from './rolling-lines.ts';
 import type { ConversationDisplayState } from '../types/display.ts';
 import { SttSessionManager } from '../stt/stt-session-manager.ts';
 
@@ -97,11 +97,16 @@ export function mountCompanionView(
     },
     onTranscript: (event) => {
       if (currentMode === 'conversation') {
-        // Maintain the 2-line rolling display without losing finalized lines.
-        conversationState.rollingLines = updateRollingLines(conversationState.rollingLines, {
-          text: event.text,
-          isFinal: event.isFinal,
-        });
+        // Option 1: line 0 = original, line 1 = translation (always as a pair).
+        // Falls back to the single-stream rolling helper when no translation.
+        conversationState.rollingLines = updatePairRollingLines(
+          conversationState.rollingLines,
+          {
+            original: event.text,
+            translation: event.translation,
+            isFinal: event.isFinal,
+          }
+        );
         render();
       }
     },

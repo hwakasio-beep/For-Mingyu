@@ -7,7 +7,16 @@ export interface RollingTranscriptUpdate {
   isFinal: boolean;
 }
 
+export interface RollingPairUpdate {
+  /** Spoken (original) text from the STT stream. */
+  original: string;
+  /** Translated text for the same utterance, when the stream provides one. */
+  translation?: string;
+  isFinal: boolean;
+}
+
 const EMPTY_FINAL_LINE: RollingLine = { text: '', tone: 'final' };
+const EMPTY_INTERIM_LINE: RollingLine = { text: '', tone: 'interim' };
 
 function lastFinalizedLine(current: readonly RollingLine[]): RollingLine | null {
   for (let i = current.length - 1; i >= 0; i -= 1) {
@@ -51,4 +60,54 @@ export function updateRollingLines(
   }
 
   return [line0, { text: update.text, tone: 'interim' }];
+}
+
+/**
+ * Pure update of the conversation mode 2-line rolling transcript buffer for
+ * streams that carry an original/translation pair (Option 1: always show
+ * original on line 0 and translation on line 1 together).
+ *
+ * Layout when `translation` is present:
+ * - line 0 = original text, tone 'interim' (G2_PALETTE.interim = #9eb59c, dimmer)
+ *   so the translation stands out against it.
+ * - line 1 = translation text, tone 'final' (#b9f5b0, bright) when finalized,
+ *   otherwise tone 'interim'.
+ * - An empty update preserves the visible pair unchanged.
+ *
+ * When `translation` is absent/blank (monolingual stream, error guidance such
+ * as "Gemini 키 필요", or an original-only interim frame), it delegates to
+ * updateRollingLines() so single-language text still displays without ever
+ * blanking both lines.
+ */
+export function updatePairRollingLines(
+  current: readonly RollingLine[],
+  update: RollingPairUpdate
+): RollingLine[] {
+  const original = typeof update.original === 'string' ? update.original : '';
+  const translation = typeof update.translation === 'string' ? update.translation : '';
+  const hasOriginal = original.trim().length > 0;
+  const hasTranslation = translation.trim().length > 0;
+
+  if (!hasOriginal && !hasTranslation) {
+    // Empty update: keep the last finalized pair (or current lines) intact.
+    return normalizeTwoLines(current);
+  }
+
+  if (!hasTranslation) {
+    // No translation for this update: fall back to the single-stream rolling
+    // behavior so monolingual text and guidance messages stay visible.
+    return updateRollingLines(current, { text: original, isFinal: update.isFinal });
+  }
+
+  // Pair present: keep original on line 0 (dimmer) and translation on line 1.
+  const previousLine0 = current[0] ?? EMPTY_INTERIM_LINE;
+  const originalLine: RollingLine = hasOriginal
+    ? { text: original, tone: 'interim' }
+    : { text: previousLine0.text, tone: 'interim' };
+  const translationLine: RollingLine = {
+    text: translation,
+    tone: update.isFinal ? 'final' : 'interim',
+  };
+
+  return [originalLine, translationLine];
 }

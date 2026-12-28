@@ -138,8 +138,10 @@ export {
 
 // UI
 export {
+  updatePairRollingLines,
   updateRollingLines,
   type RollingLine,
+  type RollingPairUpdate,
   type RollingTranscriptUpdate,
 } from './ui/rolling-lines.ts';
 
