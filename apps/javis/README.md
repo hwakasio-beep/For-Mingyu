@@ -19,6 +19,7 @@ Part 1/3에서는 576×288 미니멀 디스플레이 모델, 폰 컴패니언 UI
 3. **폰 컴패니언 UI**:
    - 모드 토글 (발표 / 대화)
    - 대본 붙여넣기 박스 및 자동 페이지 분할
+   - 대본 파일 불러오기 (`📄 파일 불러오기`: `.txt` / `.md` / `text/plain`, 최대 1MB, BOM 제거·줄바꿈 정규화)
    - Page Pro Max 감도 3단계 선택 (180 / 280 / 420 ms)
    - STT 엔진 토글 (Soniox / Deepgram)
    - API 키 3칸 입력 (Soniox, Deepgram, Gemini)

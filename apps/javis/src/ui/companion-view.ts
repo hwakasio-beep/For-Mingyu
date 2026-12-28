@@ -10,6 +10,12 @@ import {
 } from '../remote/remote-controller.ts';
 import { loadApiKeys, saveApiKeys } from '../storage/local-keys.ts';
 import { renderDisplay } from '../core/display-model.ts';
+import {
+  SCRIPT_FILE_ACCEPT,
+  checkScriptFileMeta,
+  formatLoadedScriptStatus,
+  processScriptFile,
+} from '../core/script-loader.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
 import type { ConversationDisplayState } from '../types/display.ts';
 
@@ -240,9 +246,36 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
         flex-direction: column;
         gap: 8px;
       ">
-        <label for="scriptPasteArea" style="font-size:13px;font-weight:600;color:#e6eaee;">
-          대본 붙여넣기 (영문 34~38자 기준 3줄+1줄 자동 페이지 분할)
-        </label>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <label for="scriptPasteArea" style="flex:1;min-width:0;font-size:13px;font-weight:600;color:#e6eaee;">
+            대본 붙여넣기 (영문 34~38자 기준 3줄+1줄 자동 페이지 분할)
+          </label>
+          <button id="btnLoadScriptFile" type="button" style="
+            flex-shrink: 0;
+            padding: 6px 10px;
+            border-radius: 8px;
+            border: 1px solid #30373f;
+            background: #101316;
+            color: #b9f5b0;
+            font-size: 12px;
+            font-weight: 600;
+            line-height: 1.2;
+            cursor: pointer;
+            white-space: nowrap;
+          ">
+            📄 파일 불러오기
+          </button>
+          <input id="scriptFileInput" type="file" accept="${SCRIPT_FILE_ACCEPT}" style="display:none;" />
+        </div>
+        <div id="scriptFileStatus" role="status" aria-live="polite" style="
+          display: none;
+          font-size: 12px;
+          line-height: 1.3;
+          color: #b9f5b0;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        "></div>
         <textarea id="scriptPasteArea" rows="5" style="
           width: 100%;
           box-sizing: border-box;
@@ -434,6 +467,9 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
   const eyesFreeRemotePanel = container.querySelector('#eyesFreeRemotePanel') as HTMLElement;
   const scriptPastePanel = container.querySelector('#scriptPastePanel') as HTMLElement;
   const scriptPasteArea = container.querySelector('#scriptPasteArea') as HTMLTextAreaElement;
+  const btnLoadScriptFile = container.querySelector('#btnLoadScriptFile') as HTMLButtonElement;
+  const scriptFileInput = container.querySelector('#scriptFileInput') as HTMLInputElement;
+  const scriptFileStatus = container.querySelector('#scriptFileStatus') as HTMLElement;
   const conversationInfoPanel = container.querySelector('#conversationInfoPanel') as HTMLElement;
   const btnEyesFreePrev = container.querySelector('#btnEyesFreePrev') as HTMLButtonElement;
   const btnEyesFreeNext = container.querySelector('#btnEyesFreeNext') as HTMLButtonElement;
@@ -534,7 +570,85 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
   // Script Paste Input
   scriptPasteArea.addEventListener('input', () => {
     scriptSession.setScript(scriptPasteArea.value);
+    hideScriptFileStatus();
     render();
+  });
+
+  // Script File Loader (.txt / .md / text/plain)
+  let scriptFileLoadToken = 0;
+
+  function showScriptFileStatus(message: string, isError: boolean): void {
+    scriptFileStatus.textContent = message;
+    scriptFileStatus.style.display = 'block';
+    scriptFileStatus.style.color = isError ? '#fca5a5' : '#b9f5b0';
+  }
+
+  function hideScriptFileStatus(): void {
+    scriptFileStatus.textContent = '';
+    scriptFileStatus.style.display = 'none';
+  }
+
+  async function handleScriptFile(file: File): Promise<void> {
+    const loadToken = ++scriptFileLoadToken;
+    const meta = { name: file.name, type: file.type, size: file.size };
+
+    try {
+      // Validate type/size before reading so oversized files never enter memory.
+      const metaError = checkScriptFileMeta(meta);
+      if (metaError) {
+        if (loadToken === scriptFileLoadToken) {
+          showScriptFileStatus(metaError.message, true);
+        }
+        return;
+      }
+
+      let rawText: string;
+      try {
+        rawText = await file.text();
+      } catch {
+        if (loadToken === scriptFileLoadToken) {
+          showScriptFileStatus('파일을 읽지 못했습니다', true);
+        }
+        return;
+      }
+
+      if (loadToken !== scriptFileLoadToken) {
+        return;
+      }
+
+      const result = processScriptFile(meta, rawText);
+      if (!result.ok) {
+        showScriptFileStatus(result.message, true);
+        return;
+      }
+
+      // Replace the textarea text, reset to page 1, and refresh the G2 preview.
+      scriptPasteArea.value = result.content;
+      scriptSession.setScript(result.content);
+      render();
+      showScriptFileStatus(
+        formatLoadedScriptStatus(result.fileName, scriptSession.getTotalPages()),
+        false
+      );
+    } finally {
+      // Clear so picking the same file again triggers `change`.
+      scriptFileInput.value = '';
+    }
+  }
+
+  btnLoadScriptFile.addEventListener('click', () => {
+    scriptFileInput.click();
+  });
+
+  scriptFileInput.addEventListener('change', () => {
+    const file = scriptFileInput.files && scriptFileInput.files.length > 0
+      ? scriptFileInput.files[0]
+      : null;
+    if (!file) {
+      scriptFileInput.value = '';
+      return;
+    }
+    void handleScriptFile(file);
   });
 
   // Sensitivity Presets

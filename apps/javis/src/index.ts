@@ -55,6 +55,21 @@ export {
   resolveStatusDot,
 } from './core/display-model.ts';
 
+export {
+  MAX_SCRIPT_FILE_BYTES,
+  SCRIPT_FILE_ACCEPT,
+  checkScriptFileMeta,
+  formatLoadedScriptStatus,
+  isSupportedScriptFile,
+  normalizeScriptText,
+  processScriptFile,
+  type LoadedScriptFile,
+  type ScriptFileError,
+  type ScriptFileErrorCode,
+  type ScriptFileLoadResult,
+  type ScriptFileMeta,
+} from './core/script-loader.ts';
+
 // Remote
 export {
   PageProMaxRemoteController,
