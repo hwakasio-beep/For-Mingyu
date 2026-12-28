@@ -18,6 +18,16 @@ export interface RemoteControllerOptions {
   isEnabled?: boolean; // active only in presentation mode
 }
 
+export type RemoteKeyEvent = Pick<KeyboardEvent, 'key' | 'repeat' | 'preventDefault'> & {
+  target?: EventTarget | null;
+  activeElement?: EventTarget | null;
+};
+
+export type RemoteWheelEvent = Pick<WheelEvent, 'deltaY' | 'preventDefault'> & {
+  target?: EventTarget | null;
+  activeElement?: EventTarget | null;
+};
+
 export interface RemoteController {
   setSensitivity(ms: RemoteSensitivityMs): void;
   getSensitivity(): RemoteSensitivityMs;
@@ -25,7 +35,7 @@ export interface RemoteController {
   isEnabled(): boolean;
   destroy(): void;
   // Test helpers / manual injection
-  handleKeyDown(event: Pick<KeyboardEvent, 'key' | 'repeat' | 'preventDefault'>): boolean;
-  handleWheel(event: Pick<WheelEvent, 'deltaY' | 'preventDefault'>): boolean;
+  handleKeyDown(event: RemoteKeyEvent): boolean;
+  handleWheel(event: RemoteWheelEvent): boolean;
   triggerCommand(command: RemoteCommand, source?: RemoteEventSource): boolean;
 }

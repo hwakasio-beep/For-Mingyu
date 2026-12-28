@@ -5,6 +5,8 @@ import type {
   RemoteController,
   RemoteControllerOptions,
   RemoteEventSource,
+  RemoteKeyEvent,
+  RemoteWheelEvent,
 } from '../types/remote.ts';
 import {
   DEFAULT_REMOTE_SENSITIVITY_MS,
@@ -48,6 +50,63 @@ const VOLUME_KEY_MAP: Record<string, RemoteCommand> = {
   VolumeDown: 'next',
   AudioVolumeDown: 'next',
 };
+
+type EditableTargetLike = {
+  tagName?: string;
+  isContentEditable?: boolean;
+  closest?: (selector: string) => unknown;
+};
+
+const EDITABLE_TAG_NAMES = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+const EDITABLE_TARGET_SELECTOR =
+  'input, textarea, select, [contenteditable="true"], [contenteditable=""]';
+
+/**
+ * True when the event target (or one of its ancestors) is a form field or
+ * contentEditable element where the user is typing. Such events must never be
+ * hijacked by the remote controller.
+ */
+function isEditableTarget(candidate: unknown): boolean {
+  if (!candidate || typeof candidate !== 'object') {
+    return false;
+  }
+
+  const el = candidate as EditableTargetLike;
+  if (typeof el.tagName === 'string' && EDITABLE_TAG_NAMES.has(el.tagName.toUpperCase())) {
+    return true;
+  }
+  if (el.isContentEditable === true) {
+    return true;
+  }
+  if (typeof el.closest === 'function') {
+    try {
+      return el.closest(EDITABLE_TARGET_SELECTOR) !== null;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+/**
+ * Checks the event target and optional activeElement fallback. Tests use plain
+ * mock objects without a DOM, so the document fallback is guarded.
+ */
+function isEditableEvent(event: {
+  target?: EventTarget | null;
+  activeElement?: EventTarget | null;
+}): boolean {
+  if (isEditableTarget(event.target)) {
+    return true;
+  }
+  if (isEditableTarget(event.activeElement)) {
+    return true;
+  }
+  if (typeof document !== 'undefined' && isEditableTarget(document.activeElement)) {
+    return true;
+  }
+  return false;
+}
 
 export class PageProMaxRemoteController implements RemoteController {
   private _sensitivityMs: RemoteSensitivityMs;
@@ -114,14 +173,35 @@ export class PageProMaxRemoteController implements RemoteController {
   }
 
   /**
+   * Fires a command and only blocks the browser's default action when the
+   * command actually went through (not ignored by cooldown/disabled state).
+   */
+  private fireWithPreventDefault(
+    event: { preventDefault?: (() => void) | undefined },
+    command: RemoteCommand,
+    source: RemoteEventSource
+  ): boolean {
+    const fired = this.triggerCommand(command, source);
+    if (fired && typeof event.preventDefault === 'function') {
+      event.preventDefault();
+    }
+    return fired;
+  }
+
+  /**
    * Processes keyboard events from Page Pro Max or presenter keys.
    * - Ignores all events when remote is disabled (Conversation mode).
+   * - Ignores key events inside editable elements so typing is never blocked.
    * - Ignores e.repeat events strictly.
+   * - Only calls preventDefault when a command actually fires.
    */
-  public handleKeyDown(
-    event: Pick<KeyboardEvent, 'key' | 'repeat' | 'preventDefault'>
-  ): boolean {
+  public handleKeyDown(event: RemoteKeyEvent): boolean {
     if (!this._isEnabled) {
+      return false;
+    }
+
+    // Do not hijack typing in inputs, textareas, selects or contentEditable.
+    if (isEditableEvent(event)) {
       return false;
     }
 
@@ -135,19 +215,13 @@ export class PageProMaxRemoteController implements RemoteController {
     // Check primary key mappings
     const normalCommand = KEY_COMMAND_MAP[key];
     if (normalCommand) {
-      if (typeof event.preventDefault === 'function') {
-        event.preventDefault();
-      }
-      return this.triggerCommand(normalCommand, 'keyboard');
+      return this.fireWithPreventDefault(event, normalCommand, 'keyboard');
     }
 
     // Check best-effort volume key hooks
     const volumeCommand = VOLUME_KEY_MAP[key];
     if (volumeCommand) {
-      if (typeof event.preventDefault === 'function') {
-        event.preventDefault();
-      }
-      return this.triggerCommand(volumeCommand, 'volume');
+      return this.fireWithPreventDefault(event, volumeCommand, 'volume');
     }
 
     return false;
@@ -156,25 +230,24 @@ export class PageProMaxRemoteController implements RemoteController {
   /**
    * Processes wheel / rotary scroll events from Page Pro Max.
    * 1 tick = exactly 1 page.
+   * - Ignores zero-delta events and editable targets without preventDefault.
+   * - Only calls preventDefault when a command actually fires.
    */
-  public handleWheel(
-    event: Pick<WheelEvent, 'deltaY' | 'preventDefault'>
-  ): boolean {
+  public handleWheel(event: RemoteWheelEvent): boolean {
     if (!this._isEnabled) {
       return false;
     }
 
-    if (typeof event.preventDefault === 'function') {
-      event.preventDefault();
+    if (event.deltaY === 0 || Number.isNaN(event.deltaY)) {
+      return false;
     }
 
-    if (event.deltaY > 0) {
-      return this.triggerCommand('next', 'wheel');
-    } else if (event.deltaY < 0) {
-      return this.triggerCommand('prev', 'wheel');
+    if (isEditableEvent(event)) {
+      return false;
     }
 
-    return false;
+    const command: RemoteCommand = event.deltaY > 0 ? 'next' : 'prev';
+    return this.fireWithPreventDefault(event, command, 'wheel');
   }
 
   /**

@@ -45,16 +45,16 @@ export const G2_PALETTE = {
   border: '#344234',
   divider: '#1b241b',
 
-  // Green OLED luminance tiers
+  // Green OLED luminance tiers (all hues stay in the monochrome green family)
   final: '#b9f5b0', // High-brightness vibrant green for confirmed/final text
-  primary: '#e8f5e6', // Crisp clear green-white for body text
+  primary: '#7dff99', // Crisp monochrome green for body text
   interim: '#9eb59c', // Medium-brightness subdued green for interim speech or preview
   muted: '#89a887', // Lower luminance green for secondary labels and hints
   accent: '#b9f5b0',
 
   // Status dot colors
   dotConnected: '#b9f5b0', // '●'
-  dotDisconnected: '#e8f5e6', // '!'
+  dotDisconnected: '#4af66c', // '!' — saturated high-contrast green
 } as const;
 
 export const G2_TYPOGRAPHY = {

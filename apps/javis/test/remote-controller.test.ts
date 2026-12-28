@@ -182,3 +182,185 @@ test('PresentationScriptSession: manages script pagination in-memory', () => {
   assert.equal(state.currentLineIndex, 0);
   assert.equal(state.connectionStatus, 'connected');
 });
+
+test('RemoteController: handleKeyDown ignores typing keys inside editable targets', () => {
+  const actions: RemoteActionPayload[] = [];
+  const controller = new PageProMaxRemoteController({
+    sensitivityMs: 280,
+    isEnabled: true,
+    onAction: (payload) => actions.push(payload),
+  });
+
+  const editableTargets = [
+    { tagName: 'TEXTAREA', isContentEditable: false },
+    { tagName: 'INPUT', isContentEditable: false },
+    { tagName: 'SELECT', isContentEditable: false },
+    { tagName: 'DIV', isContentEditable: true },
+  ];
+
+  for (const target of editableTargets) {
+    for (const key of [' ', 'Enter', 'ArrowDown']) {
+      let prevented = false;
+      const handled = controller.handleKeyDown({
+        key,
+        repeat: false,
+        target: target as unknown as EventTarget,
+        preventDefault: () => {
+          prevented = true;
+        },
+      });
+      assert.equal(handled, false, `key "${key}" on ${target.tagName} must be ignored`);
+      assert.equal(
+        prevented,
+        false,
+        `key "${key}" on ${target.tagName} must not call preventDefault`
+      );
+    }
+  }
+
+  // activeElement fallback (optional) also protects focused editable fields
+  let preventedActive = false;
+  const handledActive = controller.handleKeyDown({
+    key: ' ',
+    repeat: false,
+    activeElement: { tagName: 'TEXTAREA', isContentEditable: false } as unknown as EventTarget,
+    preventDefault: () => {
+      preventedActive = true;
+    },
+  });
+  assert.equal(handledActive, false);
+  assert.equal(preventedActive, false);
+
+  assert.equal(actions.length, 0, 'No page advance while typing in editable elements');
+
+  // Non-editable target still fires normally
+  let preventedBody = false;
+  const handledBody = controller.handleKeyDown({
+    key: ' ',
+    repeat: false,
+    target: { tagName: 'BODY', isContentEditable: false } as unknown as EventTarget,
+    preventDefault: () => {
+      preventedBody = true;
+    },
+  });
+  assert.equal(handledBody, true);
+  assert.equal(preventedBody, true);
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].command, 'next');
+
+  controller.destroy();
+});
+
+test('RemoteController: handleWheel ignores zero delta and editable targets without preventDefault', () => {
+  const actions: RemoteActionPayload[] = [];
+  const controller = new PageProMaxRemoteController({
+    sensitivityMs: 280,
+    isEnabled: true,
+    onAction: (payload) => actions.push(payload),
+  });
+
+  // deltaY === 0 must be ignored without preventDefault
+  let preventedZero = false;
+  assert.equal(
+    controller.handleWheel({
+      deltaY: 0,
+      preventDefault: () => {
+        preventedZero = true;
+      },
+    }),
+    false
+  );
+  assert.equal(preventedZero, false);
+
+  // Editable targets must be ignored without preventDefault
+  for (const tagName of ['TEXTAREA', 'INPUT', 'SELECT']) {
+    let prevented = false;
+    assert.equal(
+      controller.handleWheel({
+        deltaY: 120,
+        target: { tagName } as unknown as EventTarget,
+        preventDefault: () => {
+          prevented = true;
+        },
+      }),
+      false,
+      `wheel on ${tagName} must be ignored`
+    );
+    assert.equal(prevented, false, `wheel on ${tagName} must not call preventDefault`);
+  }
+
+  assert.equal(actions.length, 0);
+
+  // Non-editable target fires and calls preventDefault
+  let preventedFire = false;
+  assert.equal(
+    controller.handleWheel({
+      deltaY: 120,
+      target: { tagName: 'DIV' } as unknown as EventTarget,
+      preventDefault: () => {
+        preventedFire = true;
+      },
+    }),
+    true
+  );
+  assert.equal(preventedFire, true);
+  assert.equal(actions.length, 1);
+  assert.equal(actions[0].command, 'next');
+  assert.equal(actions[0].source, 'wheel');
+
+  controller.destroy();
+});
+
+test('RemoteController: cooldown-suppressed key and wheel events do not call preventDefault', () => {
+  const actions: RemoteActionPayload[] = [];
+  const controller = new PageProMaxRemoteController({
+    sensitivityMs: 280,
+    isEnabled: true,
+    onAction: (payload) => actions.push(payload),
+  });
+
+  // First key fires and calls preventDefault
+  let preventedFirst = false;
+  assert.equal(
+    controller.handleKeyDown({
+      key: ' ',
+      repeat: false,
+      preventDefault: () => {
+        preventedFirst = true;
+      },
+    }),
+    true
+  );
+  assert.equal(preventedFirst, true);
+
+  // Immediately repeated key is suppressed by cooldown -> no preventDefault
+  let preventedSecond = false;
+  assert.equal(
+    controller.handleKeyDown({
+      key: ' ',
+      repeat: false,
+      preventDefault: () => {
+        preventedSecond = true;
+      },
+    }),
+    false
+  );
+  assert.equal(preventedSecond, false);
+
+  // Wheel inside the same cooldown window -> no preventDefault
+  let preventedWheel = false;
+  assert.equal(
+    controller.handleWheel({
+      deltaY: 100,
+      preventDefault: () => {
+        preventedWheel = true;
+      },
+    }),
+    false
+  );
+  assert.equal(preventedWheel, false);
+
+  assert.equal(actions.length, 1);
+
+  controller.destroy();
+});
