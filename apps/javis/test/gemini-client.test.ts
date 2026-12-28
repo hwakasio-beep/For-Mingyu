@@ -5,6 +5,9 @@ import {
   PRESENTATION_OFF_SCRIPT_FALLBACK,
   GEMINI_MAX_OUTPUT_TOKENS,
   GEMINI_MALFORMED_RESPONSE_MESSAGE,
+  DEFAULT_GEMINI_MODEL,
+  TRANSLATION_ERROR_PREFIX,
+  TRANSLATION_EMPTY_MESSAGE,
   buildThinkingConfig,
 } from '../src/gemini/gemini-client.ts';
 
@@ -209,7 +212,7 @@ test('GeminiApiClient: presentation mode network failure safely falls back', asy
   assert.equal(result.recommendedAnswer, PRESENTATION_OFF_SCRIPT_FALLBACK);
 });
 
-test('GeminiApiClient: translateToKorean translates text and falls back on error', async () => {
+test('GeminiApiClient: translateToKorean translates text and returns empty string (never the original) on error', async () => {
   const mockResponse = {
     candidates: [
       {
@@ -234,16 +237,89 @@ test('GeminiApiClient: translateToKorean translates text and falls back on error
   const translation = await client.translateToKorean('The roadmap has been approved.');
   assert.equal(translation, '로드맵이 승인되었습니다.');
 
-  // Error fallback
+  // Error: must return '' (not the original English text) and report a safe notice.
+  const notices: string[] = [];
   const failingClient = new GeminiApiClient({
     apiKey: 'secret_gemini_key_123',
+    onTranslationError: (message) => notices.push(message),
     fetchFn: ((async () => {
       throw new Error('Translation failed');
     }) as typeof fetch),
   });
 
   const fallbackResult = await failingClient.translateToKorean('Original English text');
-  assert.equal(fallbackResult, 'Original English text');
+  assert.equal(fallbackResult, '');
+  assert.notEqual(fallbackResult, 'Original English text');
+  assert.equal(notices.length, 1);
+  assert.ok(notices[0].startsWith(TRANSLATION_ERROR_PREFIX));
+  assert.ok(notices[0].includes('Translation failed'));
+
+  // Empty response from the model also returns '' and reports a notice.
+  const emptyNotices: string[] = [];
+  const emptyClient = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    onTranslationError: (message) => emptyNotices.push(message),
+    fetchFn: createMockFetch({
+      candidates: [{ content: { parts: [{ text: JSON.stringify({ translation: '   ' }) }] } }],
+    }),
+  });
+  assert.equal(await emptyClient.translateToKorean('Hello there'), '');
+  assert.equal(emptyNotices.length, 1);
+  assert.equal(emptyNotices[0], `${TRANSLATION_ERROR_PREFIX}${TRANSLATION_EMPTY_MESSAGE}`);
+});
+
+test('GeminiApiClient: default model is the active gemini-3.5-flash-lite with thinkingLevel low', async () => {
+  assert.equal(DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+  assert.deepEqual(buildThinkingConfig(DEFAULT_GEMINI_MODEL), { thinkingLevel: 'low' });
+  assert.equal('thinkingBudget' in (buildThinkingConfig(DEFAULT_GEMINI_MODEL) ?? {}), false);
+
+  let capturedUrl = '';
+  let capturedBody: any = null;
+  const mockResponse = {
+    candidates: [
+      { content: { parts: [{ text: JSON.stringify({ line1: 'Yes.', line2: 'No.' }) }] } },
+    ],
+  };
+  const spyFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    capturedUrl = String(input);
+    capturedBody = JSON.parse(String(init?.body));
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  assert.equal(client.getModel(), 'gemini-3.5-flash-lite');
+  await client.generateConversationSuggestions('Ready?', 'en');
+
+  assert.ok(capturedUrl.includes('/models/gemini-3.5-flash-lite:generateContent'));
+  assert.deepEqual(capturedBody.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+  assert.equal('thinkingBudget' in capturedBody.generationConfig.thinkingConfig, false);
+  // Gemini 3.x deprecated sampling parameters -> temperature is omitted there.
+  assert.equal('temperature' in capturedBody.generationConfig, false);
+
+  // Gemini 2.5 models still receive their supported thinkingBudget + temperature.
+  let body25: any = null;
+  const spy25 = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    body25 = JSON.parse(String(init?.body));
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+  const client25 = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    model: 'gemini-2.5-flash',
+    fetchFn: spy25,
+  });
+  await client25.generateConversationSuggestions('Ready?', 'en');
+  assert.deepEqual(body25.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.equal(body25.generationConfig.temperature, 0.1);
 });
 
 test('GeminiApiClient: sends API key via x-goog-api-key header and never in URL query', async () => {
@@ -278,7 +354,9 @@ test('GeminiApiClient: sends API key via x-goog-api-key header and never in URL 
   await client.generateConversationSuggestions('Can we start?', 'en');
 
   assert.ok(
-    capturedUrl.startsWith('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash')
+    capturedUrl.startsWith(
+      `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}`
+    )
   );
   assert.ok(capturedUrl.endsWith(':generateContent'));
   assert.equal(capturedUrl.includes('?key='), false);
@@ -548,7 +626,7 @@ test('GeminiApiClient: omits knowledge block and keeps script-only grounding whe
   assert.equal(capturedSystem.includes('reference work knowledge'), false);
 });
 
-test('GeminiApiClient: sends 1024 maxOutputTokens and thinkingBudget 0 for gemini-2.5-flash', async () => {
+test('GeminiApiClient: sends 1024 maxOutputTokens and thinkingBudget 0 for explicit gemini-2.5-flash', async () => {
   let capturedBody: any = null;
   const mockResponse = {
     candidates: [
@@ -565,7 +643,11 @@ test('GeminiApiClient: sends 1024 maxOutputTokens and thinkingBudget 0 for gemin
     } as unknown as Response;
   }) as typeof fetch;
 
-  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  const client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    model: 'gemini-2.5-flash',
+    fetchFn: spyFetch,
+  });
   await client.generateConversationSuggestions('Can we start?', 'en');
 
   assert.equal(GEMINI_MAX_OUTPUT_TOKENS, 1024);
@@ -573,10 +655,11 @@ test('GeminiApiClient: sends 1024 maxOutputTokens and thinkingBudget 0 for gemin
   assert.deepEqual(capturedBody.generationConfig.thinkingConfig, { thinkingBudget: 0 });
 });
 
-test('GeminiApiClient: thinkingConfig matches model support (2.5 Flash budget 0, 2.5 Pro omitted, Gemini 3.8 Flash thinkingLevel low)', async () => {
+test('GeminiApiClient: thinkingConfig matches model support (2.5 Flash budget 0, 2.5 Pro omitted, default 3.5 Flash-Lite thinkingLevel low)', async () => {
   assert.deepEqual(buildThinkingConfig('gemini-2.5-flash'), { thinkingBudget: 0 });
   assert.deepEqual(buildThinkingConfig('gemini-2.5-flash-lite'), { thinkingBudget: 0 });
   assert.equal(buildThinkingConfig('gemini-2.5-pro'), null);
+  assert.deepEqual(buildThinkingConfig('gemini-3.5-flash-lite'), { thinkingLevel: 'low' });
   assert.deepEqual(buildThinkingConfig('gemini-3.8-flash'), { thinkingLevel: 'low' });
   assert.equal('thinkingBudget' in (buildThinkingConfig('gemini-3.8-flash') ?? {}), false);
   assert.deepEqual(buildThinkingConfig('gemini-3.1-pro-preview'), { thinkingLevel: 'low' });
@@ -640,7 +723,7 @@ test('GeminiApiClient: malformed responses (missing candidates, empty parts, tru
   assert.equal(presMissing.koreanMeaning, '질문 감지됨');
   assert.equal(presMissing.recommendedAnswer, PRESENTATION_OFF_SCRIPT_FALLBACK);
   assert.equal(presMissing.isGrounded, false);
-  assert.equal(await client.translateToKorean('Hello there'), 'Hello there');
+  assert.equal(await client.translateToKorean('Hello there'), '');
 
   // 2) Empty parts
   client = new GeminiApiClient({
@@ -671,7 +754,7 @@ test('GeminiApiClient: malformed responses (missing candidates, empty parts, tru
     malformedMessage
   );
   assert.deepEqual(await client.generateConversationSuggestions('Ready?', 'en'), ['', '']);
-  assert.equal(await client.translateToKorean('Original text'), 'Original text');
+  assert.equal(await client.translateToKorean('Original text'), '');
 
   // 4) Valid JSON but not an object (schema mismatch)
   client = new GeminiApiClient({

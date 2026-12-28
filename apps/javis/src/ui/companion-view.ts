@@ -7,6 +7,9 @@ import { DEFAULT_REMOTE_SENSITIVITY_MS } from '../types/app-state.ts';
 import {
   PageProMaxRemoteController,
   PresentationScriptSession,
+  REMOTE_SIGNAL_IDLE_TEXT,
+  RemoteSignalMonitor,
+  formatRemoteCursorSignal,
 } from '../remote/remote-controller.ts';
 import { loadApiKeys, saveApiKeys } from '../storage/local-keys.ts';
 import { renderDisplay } from '../core/display-model.ts';
@@ -81,6 +84,9 @@ export function mountCompanionView(
   let currentSensitivity: RemoteSensitivityMs = DEFAULT_REMOTE_SENSITIVITY_MS;
   let isRunningRealtime: boolean = false;
   let currentGuidance: string | null = null;
+  // 1-line Remote Signal Diagnostic (Presentation Mode only).
+  let lastRemoteSignal: string | null = null;
+  let remoteSignalVisible: boolean = true;
 
   const scriptSession = new PresentationScriptSession(SAMPLE_PRESENTATION_SCRIPT);
   const apiKeys = loadApiKeys();
@@ -107,6 +113,22 @@ export function mountCompanionView(
     new GeminiApiClient({
       apiKey: apiKeys.gemini,
     });
+
+  // Latest translation failure reason for the current utterance (shown once as
+  // a non-fatal phone banner instead of duplicating the original sentence).
+  let lastTranslationNotice: string | null = null;
+  if (typeof geminiClient.setOnTranslationError === 'function') {
+    geminiClient.setOnTranslationError((message) => {
+      lastTranslationNotice = message;
+      currentGuidance = message;
+      render();
+    });
+  }
+
+  async function translateToKoreanWithNotice(text: string, src?: string): Promise<string> {
+    lastTranslationNotice = null;
+    return await geminiClient.translateToKorean(text, src);
+  }
 
   // Preload initial script into Gemini context
   geminiClient.preloadPresentationScript(SAMPLE_PRESENTATION_SCRIPT);
@@ -171,10 +193,22 @@ export function mountCompanionView(
       }
       render();
     },
+    // Page Pro Max wheel detected as mouse-cursor movement (v1.0.3 pattern).
+    onCursorSignal: (payload) => {
+      updateRemoteSignal(formatRemoteCursorSignal(payload));
+    },
   });
 
-  // Attach global keyboard and wheel listeners for Page Pro Max
+  // Attach global keyboard, wheel (scroll lock) and mouse/cursor listeners for Page Pro Max
   remoteController.attachDomListeners();
+
+  // 1-line remote signal diagnostic: records raw keydown/keyup/wheel/pointerup
+  // reaching this WebView (never text typed in INPUT/TEXTAREA/SELECT).
+  const remoteSignalMonitor = new RemoteSignalMonitor({
+    isActive: () => currentMode === 'presentation',
+    onSignal: (line) => updateRemoteSignal(line),
+  });
+  remoteSignalMonitor.attach();
 
   // If the Even App host signals bridge readiness after mount, create the
   // startup page with the current frame right away (no-op in plain browsers).
@@ -240,6 +274,11 @@ export function mountCompanionView(
       }
       render();
     },
+    onNotice: (noticeMessage) => {
+      currentGuidance = lastTranslationNotice ?? noticeMessage;
+      lastTranslationNotice = null;
+      render();
+    },
   });
 
   container.innerHTML = `
@@ -279,7 +318,7 @@ export function mountCompanionView(
           <span>EVEN G2 OLED DISPLAY PREVIEW (576 × 288)</span>
           <span id="previewPageIndicator">P. 1 / 2</span>
         </div>
-        <div style="max-width:100%;overflow-x:auto;" id="g2PreviewMount"></div>
+        <div style="width:100%;max-width:576px;" id="g2PreviewMount"></div>
       </section>
 
       <!-- Mode Toggle -->
@@ -318,6 +357,52 @@ export function mountCompanionView(
           대화 모드 (Conversation)
         </button>
       </div>
+
+      <!-- Remote Signal Diagnostic (Presentation Only) -->
+      <section id="remoteSignalPanel" style="
+        background: #0c1a10;
+        border: 1px solid #2f5a38;
+        border-radius: 12px;
+        padding: 10px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      ">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <span style="font-size:12px;font-weight:600;color:#b9f5b0;">📡 리모컨 신호 진단 (발표 전용)</span>
+          <button id="btnToggleRemoteSignal" type="button" aria-pressed="true" style="
+            padding: 4px 10px;
+            border-radius: 8px;
+            border: 1px solid #2f6a3c;
+            background: rgba(185, 245, 176, 0.12);
+            color: #b9f5b0;
+            font-size: 11px;
+            font-weight: 600;
+            line-height: 1.2;
+            cursor: pointer;
+            white-space: nowrap;
+          ">
+            리모컨 신호 보기
+          </button>
+        </div>
+        <div id="remoteSignalIndicator" role="status" aria-live="polite" style="
+          display: block;
+          font-family: 'Courier New', Consolas, Menlo, monospace;
+          font-size: clamp(10px, 3vw, 13px);
+          line-height: 1.3;
+          color: #b9f5b0;
+          background: #08120b;
+          border: 1px solid #24452d;
+          border-radius: 6px;
+          padding: 6px 8px;
+          white-space: nowrap;
+          overflow-x: auto;
+          overflow-y: hidden;
+        ">${REMOTE_SIGNAL_IDLE_TEXT}</div>
+        <div style="font-size:11px;color:#6f8a74;line-height:1.35;">
+          리모컨을 눌러 보세요. 마지막 입력 1줄이 여기에 표시됩니다. (입력창에 친 글자는 기록하지 않습니다)
+        </div>
+      </section>
 
       <!-- Shared Work Knowledge (.txt / .md) — visible in BOTH Presentation and Conversation modes -->
       <section id="knowledgePanel" style="
@@ -723,6 +808,9 @@ export function mountCompanionView(
   // DOM references
   const previewMount = container.querySelector('#g2PreviewMount') as HTMLElement;
   const previewPageIndicator = container.querySelector('#previewPageIndicator') as HTMLElement;
+  const remoteSignalPanel = container.querySelector('#remoteSignalPanel') as HTMLElement;
+  const remoteSignalIndicator = container.querySelector('#remoteSignalIndicator') as HTMLElement;
+  const btnToggleRemoteSignal = container.querySelector('#btnToggleRemoteSignal') as HTMLButtonElement;
   const companionGuidanceStatus = container.querySelector('#companionGuidanceStatus') as HTMLElement;
   const btnModePresentation = container.querySelector('#btnModePresentation') as HTMLButtonElement;
   const btnModeConversation = container.querySelector('#btnModeConversation') as HTMLButtonElement;
@@ -845,6 +933,32 @@ export function mountCompanionView(
     return null;
   }
 
+  function updateRemoteSignal(line: string | null): void {
+    lastRemoteSignal = line;
+    if (remoteSignalIndicator) {
+      remoteSignalIndicator.textContent = line ?? REMOTE_SIGNAL_IDLE_TEXT;
+    }
+  }
+
+  function applyRemoteSignalVisibility(): void {
+    if (remoteSignalIndicator) {
+      remoteSignalIndicator.textContent = lastRemoteSignal ?? REMOTE_SIGNAL_IDLE_TEXT;
+      remoteSignalIndicator.style.display = remoteSignalVisible ? 'block' : 'none';
+    }
+    if (btnToggleRemoteSignal) {
+      if (typeof btnToggleRemoteSignal.setAttribute === 'function') {
+        btnToggleRemoteSignal.setAttribute('aria-pressed', remoteSignalVisible ? 'true' : 'false');
+      }
+      btnToggleRemoteSignal.style.border = remoteSignalVisible
+        ? '1px solid #2f6a3c'
+        : '1px solid #30373f';
+      btnToggleRemoteSignal.style.background = remoteSignalVisible
+        ? 'rgba(185, 245, 176, 0.12)'
+        : '#101316';
+      btnToggleRemoteSignal.style.color = remoteSignalVisible ? '#b9f5b0' : '#929ca6';
+    }
+  }
+
   function render(): void {
     const isPresentation = currentMode === 'presentation';
 
@@ -857,7 +971,9 @@ export function mountCompanionView(
     // Show/Hide presentation-specific panels
     eyesFreeRemotePanel.style.display = isPresentation ? 'flex' : 'none';
     scriptPastePanel.style.display = isPresentation ? 'flex' : 'none';
+    remoteSignalPanel.style.display = isPresentation ? 'flex' : 'none';
     conversationInfoPanel.style.display = !isPresentation ? 'flex' : 'none';
+    applyRemoteSignalVisibility();
 
     // Guidance Banner on Companion View
     if (currentGuidance) {
@@ -946,9 +1062,9 @@ export function mountCompanionView(
 
     // Connect Gemini translation hook for Deepgram, or clear for Soniox native translation
     if (currentStt === 'deepgram') {
-      sessionManager.setTranslationHook(async (text, src) => {
-        return await geminiClient.translateToKorean(text, src);
-      });
+      sessionManager.setTranslationHook(async (text, src) =>
+        translateToKoreanWithNotice(text, src)
+      );
     } else {
       sessionManager.setTranslationHook(undefined);
     }
@@ -987,6 +1103,11 @@ export function mountCompanionView(
 
   btnClearConversationLog.addEventListener('click', () => {
     clearConversationLog();
+  });
+
+  btnToggleRemoteSignal.addEventListener('click', () => {
+    remoteSignalVisible = !remoteSignalVisible;
+    applyRemoteSignalVisibility();
   });
 
   btnEyesFreeStop.addEventListener('click', () => {
@@ -1224,9 +1345,9 @@ export function mountCompanionView(
 
   btnSttDeepgram.addEventListener('click', () => {
     currentStt = 'deepgram';
-    sessionManager.setTranslationHook(async (text, src) => {
-      return await geminiClient.translateToKorean(text, src);
-    });
+    sessionManager.setTranslationHook(async (text, src) =>
+      translateToKoreanWithNotice(text, src)
+    );
     btnSttDeepgram.style.border = '1px solid #b9f5b0';
     btnSttDeepgram.style.background = 'rgba(185, 245, 176, 0.12)';
     btnSttDeepgram.style.color = '#b9f5b0';
@@ -1297,6 +1418,7 @@ export function mountCompanionView(
     dispose: () => {
       unsubscribeBridgeReady?.();
       glassesDisplay.dispose();
+      remoteSignalMonitor.destroy();
       remoteController.destroy();
       sessionManager.destroy();
       conversationQaManager.destroy();

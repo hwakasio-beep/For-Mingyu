@@ -458,3 +458,117 @@ test('renderDisplay: dispatches correctly by mode and overlay presence', () => {
   assert.equal(convVm.type, 'conversation');
   assert.equal(convVm.totalLines.length, 4);
 });
+
+test('renderConversation: when no translation exists yet, the original is shown once and line 2 never copies line 0', () => {
+  const original = 'Director and since then we shipped new glasses.';
+
+  // No suggestions: blank translation slot must be dropped, not rendered as a copy.
+  const noSuggestions = renderConversation({
+    mode: 'conversation',
+    rollingLines: [
+      { text: original, tone: 'final' },
+      { text: '', tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'connected',
+  });
+  assert.equal(noSuggestions.totalLines.length, 4);
+  assert.equal(squash(noSuggestions.totalLines.map((l) => l.text).join(' ')), squash(original));
+  assert.notEqual(noSuggestions.totalLines[2].text, noSuggestions.totalLines[0].text);
+  assert.equal(noSuggestions.totalLines.filter((l) => l.text === original).length, 0, 'no duplicated full line');
+
+  // With suggestions: lines 2–3 are the suggestions, never a duplicated transcript line.
+  const withSuggestions = renderConversation({
+    mode: 'conversation',
+    rollingLines: [
+      { text: original, tone: 'final' },
+      { text: '', tone: 'final' },
+    ],
+    answerSlots: ['Yes, we did.', 'Still working on it.'],
+    connectionStatus: 'connected',
+  });
+  assert.equal(withSuggestions.totalLines.length, 4);
+  assert.equal(squash(withSuggestions.rollingLines.map((l) => l.text).join(' ')), squash(original));
+  assert.equal(withSuggestions.answerSlots[0].text, 'Yes, we did.');
+  assert.equal(withSuggestions.answerSlots[1].text, 'Still working on it.');
+  assert.equal(withSuggestions.totalLines[2].text.includes('Director and since'), false);
+
+  // Even if a failed translation echoes the original back as the second line,
+  // the sentence is rendered once (defensive dedupe).
+  const echoed = renderConversation({
+    mode: 'conversation',
+    rollingLines: [
+      { text: 'Hello there.', tone: 'interim' },
+      { text: 'Hello there.', tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'connected',
+  });
+  assert.equal(squash(echoed.totalLines.map((l) => l.text).join(' ')), squash('Hello there.'));
+});
+
+test('renderG2DisplayHtml: preview scales to the phone width with container units and wraps text (no nowrap clipping of right-edge characters)', () => {
+  const original = 'Director and since then we have shipped the new glasses to customers.';
+  const translation = '디렉터가 그때 이후로 고객에게 새 안경을 전달했습니다.';
+
+  const conversationVm = renderConversation({
+    mode: 'conversation',
+    rollingLines: [
+      { text: original, tone: 'interim' },
+      { text: translation, tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'connected',
+  });
+  const html = renderG2DisplayHtml(conversationVm);
+
+  // No clipping rules anywhere in the preview.
+  assert.equal(html.includes('white-space:nowrap'), false);
+  assert.equal(html.includes('white-space: nowrap'), false);
+  assert.equal(html.includes('text-overflow:ellipsis'), false);
+  assert.equal(html.includes('overflow:hidden'), false);
+
+  // Container-relative scaling keeps the exact 576×288 layout on narrow phones.
+  assert.ok(html.includes('container-type:inline-size'));
+  assert.ok(html.includes('aspect-ratio: 576 / 288'));
+  assert.ok(html.includes('max-width:576px'));
+  assert.ok(html.includes('100cqw'));
+  assert.ok(html.includes('overflow-wrap:anywhere'));
+  assert.ok(html.includes('white-space:normal'));
+
+  // Every wrapped line is present as text (nothing truncated at the right edge).
+  for (const line of conversationVm.totalLines) {
+    if (line.text) {
+      assert.ok(html.includes(line.text), `preview must include "${line.text}"`);
+    }
+  }
+
+  // The same non-clipping preview rules apply to presentation and Q&A overlays.
+  const presentationVm = renderPresentationNormal({
+    mode: 'presentation',
+    scriptLines: ['Good morning team and welcome to the JAVIS presentation.', 'Second line.'],
+    currentLineIndex: 0,
+    connectionStatus: 'connected',
+  });
+  const presentationHtml = renderG2DisplayHtml(presentationVm);
+  assert.equal(presentationHtml.includes('white-space:nowrap'), false);
+  assert.equal(presentationHtml.includes('text-overflow:ellipsis'), false);
+  assert.equal(presentationHtml.includes('overflow:hidden'), false);
+
+  const qaVm = renderPresentationQa({
+    mode: 'presentation',
+    scriptLines: ['Script line one.'],
+    currentLineIndex: 0,
+    connectionStatus: 'connected',
+    qaOverlay: {
+      questionText: 'Can you clarify?',
+      koreanMeaning: '더 명확히 설명해 주실 수 있나요?',
+      recommendedAnswer: 'Yes, latency is under 800ms.',
+    },
+  });
+  const qaHtml = renderG2DisplayHtml(qaVm);
+  assert.equal(qaHtml.includes('white-space:nowrap'), false);
+  assert.equal(qaHtml.includes('text-overflow:ellipsis'), false);
+  assert.equal(qaHtml.includes('overflow:hidden'), false);
+  assert.ok(qaHtml.includes('100cqw'));
+});

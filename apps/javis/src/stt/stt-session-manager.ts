@@ -8,7 +8,7 @@ import type {
 } from './types.ts';
 import { G2MicrophoneBridge } from '../audio/g2-mic-bridge.ts';
 import { SonioxSttClient } from './soniox-client.ts';
-import { DeepgramSttClient } from './deepgram-client.ts';
+import { DeepgramSttClient, DEEPGRAM_TRANSLATION_ERROR_CODE } from './deepgram-client.ts';
 
 export interface BackoffScheduleOptions {
   initialDelayMs?: number; // default: 500ms
@@ -32,6 +32,8 @@ export interface SttSessionCallbacks {
   onStatusChange?: (status: ConnectionStatus) => void;
   onTranscript?: (event: SttTranscriptEvent) => void;
   onGuidance?: (guideMessage: string) => void;
+  /** Non-fatal status notice (e.g. "번역 오류: …"); the session stays connected. */
+  onNotice?: (noticeMessage: string) => void;
   onError?: (error: Error) => void;
 }
 
@@ -244,9 +246,14 @@ export class SttSessionManager {
       this._callbacks.onTranscript?.(event);
     });
 
-    client.onError((_err) => {
+    client.onError((err) => {
       if (!this._isRunning) return;
       if (this._currentClient !== client) return;
+      // A failed translation is a non-fatal notice: keep the socket and session alive.
+      if (err?.code === DEEPGRAM_TRANSLATION_ERROR_CODE) {
+        this._callbacks.onNotice?.(err.message);
+        return;
+      }
       handleDropOnce();
     });
 

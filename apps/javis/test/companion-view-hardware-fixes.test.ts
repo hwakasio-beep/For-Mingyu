@@ -283,3 +283,64 @@ test('companion-view: switching STT engine refreshes the start button label imme
 
   handle.dispose();
 });
+
+test('companion-view: Deepgram translation failure shows a 번역 오류 banner and never duplicates the original sentence', async () => {
+  const container = createFakeDomContainer();
+  let callbacks: any = null;
+  let translationHook: ((text: string, src?: string) => Promise<string>) | null = null;
+
+  const mockSessionManager = {
+    status: 'disconnected',
+    setCallbacks: (cb: any) => {
+      callbacks = cb;
+    },
+    setTranslationHook: (hook?: any) => {
+      translationHook = hook ?? null;
+    },
+    start: async () => ({ success: true }),
+    stop: async () => {},
+    destroy: () => {},
+  } as unknown as SttSessionManager;
+
+  const failingGemini = new GeminiApiClient({
+    apiKey: 'gemini-key',
+    fetchFn: (async () => {
+      throw new Error('Gemini network down');
+    }) as typeof fetch,
+  });
+
+  const handle = mountCompanionView(container, {
+    sessionManager: mockSessionManager,
+    geminiClient: failingGemini,
+    glassesDisplay: createNullDisplay(),
+  });
+
+  (container.querySelector('#btnModeConversation') as any).on_click();
+  (container.querySelector('#btnSttDeepgram') as any).on_click();
+  assert.ok(translationHook);
+
+  const result = await translationHook!('The roadmap has been approved.', 'en');
+  assert.equal(result, '');
+  const banner = container.querySelector('#companionGuidanceStatus') as any;
+  assert.ok(banner.textContent.startsWith('번역 오류:'));
+  assert.ok(banner.textContent.includes('Gemini network down'));
+
+  // Deepgram emits the finalized original without a translation, then its
+  // non-fatal translation_failed notice.
+  callbacks.onTranscript({
+    text: 'The roadmap has been approved.',
+    isFinal: true,
+    translation: undefined,
+    timestampMs: 1,
+    source: 'deepgram',
+  });
+  callbacks.onNotice('번역 오류: 번역 결과를 받지 못했습니다.');
+
+  const preview = (container.querySelector('#g2PreviewMount') as any).innerHTML;
+  const occurrences = preview.split('The roadmap has been approved.').length - 1;
+  assert.equal(occurrences, 1, 'original must appear once, not duplicated as a translation');
+  // The specific Gemini reason is kept over the generic notice.
+  assert.ok(banner.textContent.includes('Gemini network down'));
+
+  handle.dispose();
+});

@@ -3,12 +3,15 @@ import assert from 'node:assert/strict';
 import { SonioxSttClient, SONIOX_DEFAULT_MODEL } from '../src/stt/soniox-client.ts';
 import {
   DeepgramSttClient,
+  DEEPGRAM_TRANSLATION_ERROR_CODE,
+  DEEPGRAM_TRANSLATION_ERROR_MESSAGE,
   resolveDeepgramLanguage,
 } from '../src/stt/deepgram-client.ts';
 import { SttSessionManager } from '../src/stt/stt-session-manager.ts';
 import { toExactPcmArrayBuffer } from '../src/stt/pcm-buffer.ts';
 import type {
   SttClientConfig,
+  SttErrorEvent,
   SttStreamingClient,
   SttTranscriptEvent,
 } from '../src/stt/types.ts';
@@ -704,5 +707,162 @@ test('SttSessionManager: forwards explicit language + targetLanguage to the STT 
     keys: { soniox: '', deepgram: 'dg-key', gemini: 'gm-key' },
   });
   assert.equal(capturedConfigs[2].language, 'multi');
+  await manager.stop();
+});
+
+test('DeepgramSttClient: empty translation hook result emits translation undefined (no duplicate English) and a non-fatal 번역 오류 notice', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({ webSocketClass: MockDeepgramWs as any });
+  const transcripts: SttTranscriptEvent[] = [];
+  const errors: SttErrorEvent[] = [];
+  client.onTranscript((t) => transcripts.push(t));
+  client.onError((e) => errors.push(e));
+
+  // Gemini failed and returned '' (the fixed behavior instead of the English original).
+  client.setTranslationHook(async () => '');
+
+  await client.connect({ apiKey: 'deepgram-secret-key', mode: 'conversation' });
+
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      is_final: true,
+      channel: { alternatives: [{ transcript: 'Director and since then we have shipped it.' }] },
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].text, 'Director and since then we have shipped it.');
+  assert.equal(transcripts[0].isFinal, true);
+  assert.equal(transcripts[0].translation, undefined, 'must not copy the original as translation');
+
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, DEEPGRAM_TRANSLATION_ERROR_CODE);
+  assert.equal(errors[0].fatal, false);
+  assert.equal(errors[0].message, DEEPGRAM_TRANSLATION_ERROR_MESSAGE);
+  assert.ok(errors[0].message.startsWith('번역 오류:'));
+
+  // The session must stay alive: no socket close / reconnect triggered.
+  assert.equal(client.isConnected, true);
+  assert.equal(activeWs!.closed, false);
+
+  await client.disconnect();
+});
+
+test('DeepgramSttClient: rejected translation hook emits translation undefined and a non-fatal 번역 오류 notice with the reason', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({ webSocketClass: MockDeepgramWs as any });
+  const transcripts: SttTranscriptEvent[] = [];
+  const errors: SttErrorEvent[] = [];
+  client.onTranscript((t) => transcripts.push(t));
+  client.onError((e) => errors.push(e));
+
+  client.setTranslationHook(async () => {
+    throw new Error('Gemini HTTP error 404');
+  });
+
+  await client.connect({ apiKey: 'deepgram-secret-key', mode: 'conversation' });
+
+  activeWs!.emit('message', {
+    data: JSON.stringify({
+      is_final: true,
+      channel: { alternatives: [{ transcript: 'Hello world.' }] },
+    }),
+  });
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.equal(transcripts.length, 1);
+  assert.equal(transcripts[0].translation, undefined);
+  assert.equal(errors.length, 1);
+  assert.equal(errors[0].code, DEEPGRAM_TRANSLATION_ERROR_CODE);
+  assert.equal(errors[0].fatal, false);
+  assert.equal(errors[0].message, '번역 오류: Gemini HTTP error 404');
+  assert.equal(client.isConnected, true);
+
+  await client.disconnect();
+});
+
+test('SttSessionManager: translation_failed error is reported via onNotice and never triggers a reconnect', async () => {
+  let errorListener: ((e: SttErrorEvent) => void) | null = null;
+  let scheduledTimers = 0;
+
+  const mockClient: SttStreamingClient = {
+    isConnected: false,
+    engine: 'deepgram',
+    connect: async () => {},
+    sendAudioChunk: () => {},
+    disconnect: async () => {},
+    onTranscript: () => () => {},
+    onError: (listener) => {
+      errorListener = listener;
+      return () => {};
+    },
+  };
+
+  const manager = new SttSessionManager({
+    createClient: () => mockClient,
+    setTimeoutFn: () => {
+      scheduledTimers += 1;
+      return 1;
+    },
+    clearTimeoutFn: () => {},
+    micBridge: {
+      start: async () => true,
+      stop: async () => {},
+      destroy: () => {},
+      onPcmChunk: () => () => {},
+      onError: () => () => {},
+      lastGuideMessage: null,
+    } as any,
+  });
+
+  const notices: string[] = [];
+  const statuses: string[] = [];
+  manager.setCallbacks({
+    onNotice: (message) => notices.push(message),
+    onStatusChange: (status) => statuses.push(status),
+  });
+
+  const res = await manager.start({
+    engine: 'deepgram',
+    mode: 'conversation',
+    keys: { soniox: '', deepgram: 'dg-key', gemini: 'gm-key' },
+  });
+  assert.equal(res.success, true);
+  assert.equal(manager.status, 'connected');
+  const statusCountBefore = statuses.length;
+
+  assert.ok(errorListener);
+  errorListener({
+    code: DEEPGRAM_TRANSLATION_ERROR_CODE,
+    message: DEEPGRAM_TRANSLATION_ERROR_MESSAGE,
+    fatal: false,
+    source: 'deepgram',
+  });
+
+  assert.deepEqual(notices, [DEEPGRAM_TRANSLATION_ERROR_MESSAGE]);
+  assert.equal(manager.status, 'connected');
+  assert.equal(manager.isRunning, true);
+  assert.equal(statuses.length, statusCountBefore);
+  assert.equal(scheduledTimers, 0, 'a translation failure must not schedule a reconnect');
+
   await manager.stop();
 });

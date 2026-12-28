@@ -29,7 +29,12 @@ export type {
   RemoteCommand,
   RemoteController,
   RemoteControllerOptions,
+  RemoteCursorSignalPayload,
   RemoteEventSource,
+  RemoteKeyEvent,
+  RemotePointerMoveEvent,
+  RemotePressEvent,
+  RemoteWheelEvent,
 } from './types/remote.ts';
 
 // Core
@@ -89,8 +94,29 @@ export {
 
 // Remote
 export {
+  CURSOR_COOLDOWN_MS,
+  CURSOR_IDLE_RESET_MS,
+  CURSOR_MOVE_DEDUPE_MS,
+  CURSOR_SIGNAL_LOG_MIN_PX,
+  CURSOR_SUPPRESS_AFTER_WHEEL_MS,
+  PRESS_DEDUPE_MS,
   PageProMaxRemoteController,
   PresentationScriptSession,
+  REMOTE_SIGNAL_IDLE_TEXT,
+  RemoteSignalMonitor,
+  cursorThresholdForSensitivity,
+  formatRemoteCursorSignal,
+  formatRemoteKeySignal,
+  formatRemotePointerSignal,
+  formatRemoteWheelSignal,
+  isEditableTarget,
+  isInteractiveControlTarget,
+  isScrollableTarget,
+  shouldLockWheelScroll,
+  type RemoteSignalKeyInput,
+  type RemoteSignalMonitorOptions,
+  type RemoteSignalPointerInput,
+  type RemoteSignalWheelInput,
 } from './remote/remote-controller.ts';
 
 // Audio Bridge
@@ -147,6 +173,8 @@ export {
 
 export {
   DEEPGRAM_WS_BASE_URL,
+  DEEPGRAM_TRANSLATION_ERROR_CODE,
+  DEEPGRAM_TRANSLATION_ERROR_MESSAGE,
   DeepgramSttClient,
   resolveDeepgramLanguage,
   type DeepgramAlternative,
@@ -207,6 +235,8 @@ export {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_REQUEST_TIMEOUT_MS,
   PRESENTATION_OFF_SCRIPT_FALLBACK,
+  TRANSLATION_ERROR_PREFIX,
+  TRANSLATION_EMPTY_MESSAGE,
   buildKnowledgeContextBlock,
   buildThinkingConfig,
   type ConversationSuggestionResponse,
