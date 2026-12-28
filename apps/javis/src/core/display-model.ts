@@ -8,12 +8,64 @@ import type {
   ConversationDisplayState,
   ConversationViewModel,
   StatusDot,
+  TextTone,
 } from '../types/display.ts';
 import type { ConnectionStatus } from '../types/app-state.ts';
 import { G2_DISPLAY } from './display-constants.ts';
+import { wrapText } from './text-wrap.ts';
+
+/** Total visual lines that fit on the 576×288 Even G2 display (all modes). */
+export const MAX_LINES = 4;
+
+const LINE_BUDGET = G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT;
+const QA_QUESTION_PREFIX = 'Q. ';
+const QA_ANSWER_PREFIX = 'A. ';
 
 export function resolveStatusDot(connectionStatus: ConnectionStatus): StatusDot {
   return connectionStatus === 'connected' ? '●' : '!';
+}
+
+/**
+ * Wraps one text block and lays it out over an exact number of display slots.
+ * - Wraps at word boundaries with wrapText() (Korean 18~20 chars / English 34~36 chars).
+ * - Only ellipsizes when the text genuinely exceeds the allotted slots.
+ * - Padded remaining slots are blank lines.
+ * - Lines after the first wrapped line carry `isContinuation: true`.
+ */
+function layoutBlock(
+  text: string,
+  tone: TextTone,
+  slots: number,
+  prefix = ''
+): DisplayLine[] {
+  const trimmed = text.trim();
+  const prefixed = trimmed ? `${prefix}${trimmed}` : '';
+  const lines: DisplayLine[] = [];
+
+  if (prefixed) {
+    const full = wrapText(prefixed, { maxBudget: LINE_BUDGET });
+    const wrapped =
+      full.length > slots
+        ? wrapText(prefixed, {
+            maxBudget: LINE_BUDGET,
+            maxLines: slots,
+            truncateWithEllipsis: true,
+          })
+        : full;
+    wrapped.forEach((lineText, idx) => {
+      lines.push(
+        idx > 0
+          ? { text: lineText, tone, isContinuation: true }
+          : { text: lineText, tone }
+      );
+    });
+  }
+
+  while (lines.length < slots) {
+    lines.push({ text: '', tone });
+  }
+
+  return lines.slice(0, slots);
 }
 
 /**
@@ -71,10 +123,14 @@ export function renderPresentationNormal(
 }
 
 /**
- * Pure rendering function for Presentation Q&A reserved overlay mode.
- * Layout: Exactly 4 lines total
- * - Script context 2 lines (muted/interim tone)
- * - Bottom panel: Korean meaning 1 line (muted) + English answer 1 line (accent/final)
+ * Pure rendering function for the full-screen Presentation Q&A overlay.
+ * Layout: Exactly 4 visual lines (576×288), the script is hidden while the overlay is open.
+ * - Lines 0–1: Korean question wrapped across up to 2 full lines ("Q. …")
+ * - Lines 2–3: English answer wrapped across up to 2 full lines ("A. …")
+ *
+ * Overflow safety: when a rare long Korean question needs 3 lines, Q takes lines 0–2
+ * and the English answer keeps line 3 (3 + 1) so nothing is dropped unnecessarily.
+ * The script page itself is left untouched and comes back intact when the overlay closes.
  */
 export function renderPresentationQa(
   state: PresentationDisplayState
@@ -84,89 +140,170 @@ export function renderPresentationQa(
   }
 
   const statusDot = resolveStatusDot(state.connectionStatus);
-  const currentStart = Math.max(0, state.currentLineIndex);
+  const questionText = (state.qaOverlay.koreanMeaning ?? '').trim();
+  const answerText = (state.qaOverlay.recommendedAnswer ?? '').trim();
 
-  const rawScript = state.scriptLines.slice(
-    currentStart,
-    currentStart + G2_DISPLAY.PRESENTATION_QA_SCRIPT_LINES
+  const questionPrefixed = questionText
+    ? `${QA_QUESTION_PREFIX}${questionText}`
+    : '';
+  const questionNeeded = questionPrefixed
+    ? wrapText(questionPrefixed, { maxBudget: LINE_BUDGET }).length
+    : 0;
+
+  // Default 2+2: Q on lines 0–1, A on lines 2–3.
+  // A 3-line question borrows line 2 from the answer area (3+1) to keep the answer visible.
+  const questionSlots =
+    questionNeeded <= G2_DISPLAY.PRESENTATION_QA_QUESTION_LINES
+      ? G2_DISPLAY.PRESENTATION_QA_QUESTION_LINES
+      : G2_DISPLAY.PRESENTATION_QA_OVERFLOW_QUESTION_LINES;
+  const answerSlots = MAX_LINES - questionSlots;
+
+  const questionLines = layoutBlock(
+    questionText,
+    'final',
+    questionSlots,
+    QA_QUESTION_PREFIX
   );
-
-  const scriptLines: DisplayLine[] = rawScript.map((text) => ({
-    text,
-    tone: 'muted',
-  }));
-
-  while (scriptLines.length < G2_DISPLAY.PRESENTATION_QA_SCRIPT_LINES) {
-    scriptLines.push({ text: '', tone: 'muted' });
-  }
-
-  const koreanMeaning: DisplayLine = {
-    text: state.qaOverlay.koreanMeaning,
-    tone: 'muted',
-  };
-
-  const recommendedAnswer: DisplayLine = {
-    text: state.qaOverlay.recommendedAnswer,
-    tone: 'accent',
-  };
-
-  const totalLines: DisplayLine[] = [
-    scriptLines[0],
-    scriptLines[1],
-    koreanMeaning,
-    recommendedAnswer,
-  ];
+  const answerLines = layoutBlock(
+    answerText,
+    'accent',
+    answerSlots,
+    QA_ANSWER_PREFIX
+  );
+  const totalLines = [...questionLines, ...answerLines].slice(0, MAX_LINES);
 
   return {
     type: 'presentation-qa',
     statusDot,
-    scriptLines,
-    koreanMeaning,
-    recommendedAnswer,
+    questionLines,
+    answerLines,
     totalLines,
   };
 }
 
 /**
  * Pure rendering function for Conversation mode.
- * Layout: Exactly 4 lines total
- * - 2-line rolling transcript area (tones: 'final' or 'interim')
- * - 2-line recommended answer slots (tone: 'accent' / 'primary')
+ * Layout: Exactly 4 visual lines on the 576×288 screen.
+ * - With suggested replies active: transcript lines 0–1 (wrapped at most 1 line each
+ *   so a normal-length original/translation stays intact) + suggestion lines 2–3.
+ *   A long transcript block may borrow an unused extra line when only one suggestion is active.
+ * - Without suggested replies: the transcript gets the whole screen — rolling entry 0
+ *   (original) wraps across lines 0–1 and rolling entry 1 (translation) across lines 2–3,
+ *   so the whole sentence is visible on the glasses without single-line truncation.
  */
 export function renderConversation(
   state: ConversationDisplayState
 ): ConversationViewModel {
   const statusDot = resolveStatusDot(state.connectionStatus);
 
-  // Take the last 2 lines of rolling transcript
+  // Last 2 rolling entries: [older/original, latest/translation]
   const rollingRaw = state.rollingLines.slice(-G2_DISPLAY.CONVERSATION_ROLLING_LINES);
-  const rollingLines: DisplayLine[] = rollingRaw.map((item) => ({
-    text: item.text,
-    tone: item.tone,
-  }));
-
-  while (rollingLines.length < G2_DISPLAY.CONVERSATION_ROLLING_LINES) {
-    rollingLines.unshift({ text: '', tone: 'interim' });
+  const entries: Array<{ text: string; tone: 'final' | 'interim' }> = rollingRaw.map(
+    (item) => ({
+      text: (item.text ?? '').trim(),
+      tone: item.tone,
+    })
+  );
+  while (entries.length < G2_DISPLAY.CONVERSATION_ROLLING_LINES) {
+    entries.unshift({ text: '', tone: 'interim' });
   }
 
-  const answerSlots: DisplayLine[] = [
-    { text: state.answerSlots[0] || '', tone: 'accent' },
-    { text: state.answerSlots[1] || '', tone: 'primary' },
-  ];
+  interface Block {
+    text: string;
+    tone: TextTone;
+    need: number;
+    alloc: number;
+  }
 
-  const totalLines: DisplayLine[] = [
-    rollingLines[0],
-    rollingLines[1],
-    answerSlots[0],
-    answerSlots[1],
+  const rollingBlocks: Block[] = entries
+    .map((entry) => ({
+      text: entry.text,
+      tone: entry.tone as TextTone,
+      need: entry.text ? wrapText(entry.text, { maxBudget: LINE_BUDGET }).length : 0,
+      alloc: 1,
+    }))
+    .filter((block) => block.need > 0);
+
+  const answerBlocks: Block[] = state.answerSlots
+    .map((text, idx) => ({
+      text: (text ?? '').trim(),
+      tone: (idx === 0 ? 'accent' : 'primary') as TextTone,
+      need: 0,
+      alloc: 0,
+    }))
+    .filter((block) => block.text.length > 0)
+    .map((block) => ({
+      ...block,
+      need: wrapText(block.text, { maxBudget: LINE_BUDGET }).length,
+      alloc: 1,
+    }));
+
+  if (answerBlocks.length === 0) {
+    let rollingLines: DisplayLine[];
+    if (rollingBlocks.length === 0) {
+      rollingLines = [0, 1, 2, 3].map(() => ({ text: '', tone: 'interim' as TextTone }));
+    } else if (rollingBlocks.length === 1) {
+      // Single utterance: the full 4-line budget so the whole sentence is visible.
+      rollingLines = layoutBlock(rollingBlocks[0].text, rollingBlocks[0].tone, MAX_LINES);
+    } else {
+      // Original across lines 0–1, translation across lines 2–3 (up to 2 lines each).
+      const first = rollingBlocks[rollingBlocks.length - 2];
+      const second = rollingBlocks[rollingBlocks.length - 1];
+      rollingLines = [
+        ...layoutBlock(first.text, first.tone, 2),
+        ...layoutBlock(second.text, second.tone, 2),
+      ];
+    }
+    return {
+      type: 'conversation',
+      statusDot,
+      rollingLines,
+      answerSlots: [],
+      totalLines: rollingLines,
+    };
+  }
+
+  // Suggested replies active: 1 line minimum per non-empty block, then give leftover
+  // lines to blocks that still need more (latest translation first, then original, then replies).
+  let usedLines = rollingBlocks.length + answerBlocks.length;
+  const priority: Block[] = [
+    ...rollingBlocks.slice().reverse(),
+    ...answerBlocks,
   ];
+  while (usedLines < MAX_LINES) {
+    const target = priority.find((block) => block.alloc < block.need);
+    if (!target) break;
+    target.alloc += 1;
+    usedLines += 1;
+  }
+
+  const rollingLines: DisplayLine[] = rollingBlocks.flatMap((block) =>
+    layoutBlock(block.text, block.tone, block.alloc)
+  );
+  const answerLines: DisplayLine[] = answerBlocks.flatMap((block) =>
+    layoutBlock(block.text, block.tone, block.alloc)
+  );
+
+  // Keep the suggestion area at the bottom: pad the transcript to 2 lines when room allows.
+  const rollingTarget = Math.max(
+    rollingLines.length,
+    Math.min(2, MAX_LINES - answerLines.length)
+  );
+  while (rollingLines.length < rollingTarget) {
+    rollingLines.push({ text: '', tone: 'interim' });
+  }
+
+  const totalLines: DisplayLine[] = [...rollingLines, ...answerLines];
+  while (totalLines.length < MAX_LINES) {
+    totalLines.push({ text: '', tone: 'interim' });
+  }
 
   return {
     type: 'conversation',
     statusDot,
     rollingLines,
-    answerSlots,
-    totalLines,
+    answerSlots: answerLines,
+    totalLines: totalLines.slice(0, MAX_LINES),
   };
 }
 

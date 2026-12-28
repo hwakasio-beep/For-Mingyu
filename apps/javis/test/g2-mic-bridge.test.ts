@@ -110,3 +110,26 @@ test('G2MicrophoneBridge: handles missing bridge runtime with 1-line guidance', 
   assert.equal(success, false);
   assert.equal(guideCaptured, 'G2 마이크 브리지 없음');
 });
+
+test('G2MicrophoneBridge: calls createStartUpPageContainer before audioControl(true) for hardware readiness', async () => {
+  const callOrder: string[] = [];
+  const mockBridge: EvenAppAudioBridgeLike = {
+    async createStartUpPageContainer() {
+      callOrder.push('createStartUpPageContainer');
+      return { errCode: 0 };
+    },
+    async audioControl(isOpen: boolean) {
+      callOrder.push(`audioControl:${isOpen}`);
+      return true;
+    },
+    onEvenHubEvent() {
+      return () => {};
+    },
+  };
+
+  const bridge = new G2MicrophoneBridge({ bridge: mockBridge });
+  const started = await bridge.start();
+
+  assert.equal(started, true);
+  assert.deepEqual(callOrder, ['createStartUpPageContainer', 'audioControl:true']);
+});

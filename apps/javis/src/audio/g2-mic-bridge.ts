@@ -14,6 +14,7 @@ export interface EvenAppAudioBridgeLike {
       };
     }) => void
   ): () => void;
+  createStartUpPageContainer?(container?: unknown): Promise<unknown>;
 }
 
 export type PcmChunkCallback = (chunk: Uint8Array) => void;
@@ -69,9 +70,26 @@ export class G2MicrophoneBridge {
     // Lazy runtime load of @evenrealities/even_hub_sdk if in supported environment
     try {
       const sdk = await import('@evenrealities/even_hub_sdk');
-      if (sdk && typeof sdk.EvenAppBridge?.getInstance === 'function') {
-        const instance = sdk.EvenAppBridge.getInstance();
-        return instance as unknown as EvenAppAudioBridgeLike;
+      if (sdk) {
+        if (typeof sdk.waitForEvenAppBridge === 'function') {
+          try {
+            const bridge = await Promise.race([
+              sdk.waitForEvenAppBridge(),
+              new Promise<null>((_, reject) =>
+                setTimeout(() => reject(new Error('waitForEvenAppBridge timeout')), 2500)
+              ),
+            ]);
+            if (bridge) {
+              return bridge as unknown as EvenAppAudioBridgeLike;
+            }
+          } catch {
+            // Fall back to getInstance() if wait timed out or failed
+          }
+        }
+        if (typeof sdk.EvenAppBridge?.getInstance === 'function') {
+          const instance = sdk.EvenAppBridge.getInstance();
+          return instance as unknown as EvenAppAudioBridgeLike;
+        }
       }
     } catch {
       // SDK not available in this environment (e.g. plain browser or unit test)
@@ -81,6 +99,8 @@ export class G2MicrophoneBridge {
 
   /**
    * Starts G2 microphone audio capture.
+   * Ensures startup page container is created before enabling audio control
+   * so physical G2 glasses hardware microphone does not reject with false.
    * Calls bridge.audioControl(true) and registers audioEvent listener.
    * If permission is denied or bridge fails, emits a 1-line guidance message (no blank screen).
    */
@@ -107,6 +127,21 @@ export class G2MicrophoneBridge {
     }
 
     this._bridge = bridge;
+
+    // Ensure startup page container is created before enabling audioControl
+    // on physical G2 hardware (prevents audioControl returning false).
+    if (typeof bridge.createStartUpPageContainer === 'function') {
+      try {
+        const sdk = await import('@evenrealities/even_hub_sdk').catch(() => null);
+        const container =
+          sdk && typeof sdk.CreateStartUpPageContainer === 'function'
+            ? new sdk.CreateStartUpPageContainer()
+            : {};
+        await bridge.createStartUpPageContainer(container);
+      } catch {
+        // Startup container creation is best-effort (e.g. may already be active)
+      }
+    }
 
     // Register audioEvent listener before enabling control to avoid missing first frame
     try {
