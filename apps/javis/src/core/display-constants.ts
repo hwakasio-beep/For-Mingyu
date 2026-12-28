@@ -29,9 +29,14 @@ export const G2_DISPLAY = {
   PRESENTATION_PREVIEW_LINES: 1,
   PRESENTATION_TOTAL_LINES: 4,
 
-  // Presentation Q&A reserved overlay layout: 2 script lines + 1 Korean meaning + 1 English answer = 4 lines
+  // Presentation Q&A full-screen overlay layout: 2 Korean question lines (Q.) + 2 English answer lines (A.) = 4 lines
+  // A rare 3-line question expands to 3 question lines + 1 answer line so the answer is never dropped.
   PRESENTATION_QA_SCRIPT_LINES: 2,
   PRESENTATION_QA_PANEL_LINES: 2,
+  PRESENTATION_QA_QUESTION_LINES: 2,
+  PRESENTATION_QA_ANSWER_LINES: 2,
+  PRESENTATION_QA_OVERFLOW_QUESTION_LINES: 3,
+  PRESENTATION_QA_OVERFLOW_ANSWER_LINES: 1,
 
   // Conversation layout: 2 rolling lines + 2 recommendation slots = 4 lines
   CONVERSATION_ROLLING_LINES: 2,

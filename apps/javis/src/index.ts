@@ -48,6 +48,7 @@ export {
 } from './core/text-wrap.ts';
 
 export {
+  MAX_LINES,
   renderConversation,
   renderDisplay,
   renderPresentationNormal,

@@ -68,24 +68,26 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
       </div>
     `;
   } else if (viewModel.type === 'presentation-qa') {
-    const scriptHtml = viewModel.scriptLines
+    // Full-screen 2+2 Q&A overlay: Korean question (Q.) then English answer (A.),
+    // already word-wrapped by renderPresentationQa() so nothing is clipped here.
+    const questionHtml = viewModel.questionLines
       .map(
         (line) =>
-          `<div style="font-size:${G2_TYPOGRAPHY.qaScriptPx}px;line-height:1.22;color:${resolveToneColor(line.tone)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(line.text)}</div>`
+          `<div style="font-size:${G2_TYPOGRAPHY.qaScriptPx}px;line-height:1.24;color:${resolveToneColor(line.tone)};min-height:25px;white-space:nowrap;overflow:hidden;">${escapeHtml(line.text)}</div>`
+      )
+      .join('');
+
+    const answerHtml = viewModel.answerLines
+      .map(
+        (line) =>
+          `<div style="font-size:${G2_TYPOGRAPHY.qaAnswerPx}px;font-weight:600;line-height:1.24;color:${resolveToneColor(line.tone)};min-height:27px;white-space:nowrap;overflow:hidden;">${escapeHtml(line.text)}</div>`
       )
       .join('');
 
     contentHtml = `
       <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0;">
-        <div style="display:flex;flex-direction:column;gap:4px;">${scriptHtml}</div>
-        <div style="border-top:1px solid ${G2_PALETTE.divider};padding-top:6px;display:flex;flex-direction:column;gap:4px;">
-          <div style="font-size:${G2_TYPOGRAPHY.qaMeaningPx}px;color:${resolveToneColor(viewModel.koreanMeaning.tone)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            🇰🇷 ${escapeHtml(viewModel.koreanMeaning.text)}
-          </div>
-          <div style="font-size:${G2_TYPOGRAPHY.qaAnswerPx}px;font-weight:600;color:${resolveToneColor(viewModel.recommendedAnswer.tone)};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            💡 ${escapeHtml(viewModel.recommendedAnswer.text)}
-          </div>
-        </div>
+        <div style="display:flex;flex-direction:column;gap:2px;">${questionHtml}</div>
+        <div style="border-top:1px solid ${G2_PALETTE.divider};padding-top:4px;display:flex;flex-direction:column;gap:2px;">${answerHtml}</div>
       </div>
     `;
   } else {
@@ -93,29 +95,32 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
     const rollingHtml = viewModel.rollingLines
       .map(
         (line) =>
-          `<div style="font-size:${G2_TYPOGRAPHY.conversationRollingPx}px;line-height:1.24;color:${resolveToneColor(line.tone)};min-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(line.text)}</div>`
+          `<div style="font-size:${G2_TYPOGRAPHY.conversationRollingPx}px;line-height:1.24;color:${resolveToneColor(line.tone)};min-height:28px;white-space:nowrap;overflow:hidden;">${escapeHtml(line.text)}</div>`
       )
       .join('');
 
     const answersHtml = viewModel.answerSlots
       .map(
-        (line, idx) =>
-          `<div style="font-size:${G2_TYPOGRAPHY.conversationAnswerPx}px;font-weight:500;line-height:1.2;color:${resolveToneColor(line.tone)};min-height:26px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-            ${idx === 0 ? '▶ ' : '▷ '}${escapeHtml(line.text)}
-          </div>`
+        (line) =>
+          `<div style="font-size:${G2_TYPOGRAPHY.conversationAnswerPx}px;font-weight:500;line-height:1.2;color:${resolveToneColor(line.tone)};min-height:26px;white-space:nowrap;overflow:hidden;">${line.isContinuation ? '&nbsp;&nbsp;' : line.tone === 'accent' ? '▶ ' : '▷ '}${escapeHtml(line.text)}</div>`
       )
       .join('');
+
+    const suggestionsHtml =
+      viewModel.answerSlots.length > 0
+        ? `<div style="border-top:1px solid ${G2_PALETTE.divider};padding-top:6px;display:flex;flex-direction:column;gap:4px;">
+          <div style="font-size:11px;color:${G2_PALETTE.muted};">SUGGESTIONS</div>
+          ${answersHtml}
+        </div>`
+        : '';
 
     contentHtml = `
       <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:8px 0;">
         <div style="display:flex;flex-direction:column;gap:4px;">
-          <div style="font-size:11px;color:${G2_PALETTE.muted};">TRANSCRIPT (2 LINES)</div>
+          <div style="font-size:11px;color:${G2_PALETTE.muted};">TRANSCRIPT</div>
           ${rollingHtml}
         </div>
-        <div style="border-top:1px solid ${G2_PALETTE.divider};padding-top:6px;display:flex;flex-direction:column;gap:4px;">
-          <div style="font-size:11px;color:${G2_PALETTE.muted};">SUGGESTIONS (2 SLOTS)</div>
-          ${answersHtml}
-        </div>
+        ${suggestionsHtml}
       </div>
     `;
   }

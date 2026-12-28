@@ -50,18 +50,23 @@ export interface PresentationNormalViewModel {
 export interface PresentationQaViewModel {
   type: 'presentation-qa';
   statusDot: StatusDot;
-  scriptLines: DisplayLine[]; // exactly 2 lines
-  koreanMeaning: DisplayLine; // 1 line
-  recommendedAnswer: DisplayLine; // 1 line
-  totalLines: DisplayLine[]; // flattened 4 lines
+  /** Korean question wrapped as 'Q. …': 2 lines normally, 3 lines when a long question overflows. */
+  questionLines: DisplayLine[];
+  /** English answer wrapped as 'A. …': 2 lines normally, 1 line when the question takes 3 lines. */
+  answerLines: DisplayLine[];
+  /** Flattened visual lines for the 576×288 screen: exactly 4 lines (question lines then answer lines). */
+  totalLines: DisplayLine[];
 }
 
 export interface ConversationViewModel {
   type: 'conversation';
   statusDot: StatusDot;
-  rollingLines: DisplayLine[]; // exactly 2 lines
-  answerSlots: DisplayLine[]; // exactly 2 lines
-  totalLines: DisplayLine[]; // flattened 4 lines
+  /** Wrapped transcript visual lines (2 lines with suggestions active; up to 4 lines without suggestions). */
+  rollingLines: DisplayLine[];
+  /** Wrapped suggestion visual lines (0–3 lines; empty when no suggestions are active). */
+  answerSlots: DisplayLine[];
+  /** Flattened visual lines for the 576×288 screen: exactly 4 lines. */
+  totalLines: DisplayLine[];
 }
 
 export type DisplayViewModel =

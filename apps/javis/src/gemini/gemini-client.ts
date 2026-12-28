@@ -288,7 +288,8 @@ export class GeminiApiClient {
 
   /**
    * Generates Presentation Mode Q&A Answer based on the preloaded presentation script.
-   * - If grounded in script: accurate 1-line English answer.
+   * - If grounded in script: accurate English answer (up to 2 lines on the full-screen Q&A overlay).
+   * - koreanMeaning: full Korean translation of the question (up to 2 lines).
    * - If off-script: strictly enforced fallback phrase ("Good question — let me follow up after the talk.").
    *   Guaranteed 0 hallucinations via prompt constraint + post-processing verification.
    */
@@ -312,7 +313,8 @@ export class GeminiApiClient {
       properties: {
         koreanMeaning: {
           type: 'STRING',
-          description: 'Concise 1-line Korean meaning of the question for quick glance (max 22 chars)',
+          description:
+            'Full Korean translation of the audience question, up to 2 lines on the G2 display (max 38 Hangul characters)',
         },
         isGrounded: {
           type: 'BOOLEAN',
@@ -322,7 +324,7 @@ export class GeminiApiClient {
         recommendedAnswer: {
           type: 'STRING',
           description:
-            '1-line English answer to speak aloud (under 36 chars). If not in script, leave empty or say Good question — let me follow up after the talk.',
+            'English answer to speak aloud, up to 2 lines on the G2 display (max 68 characters). If not in script, leave empty or say Good question — let me follow up after the talk.',
         },
       },
       required: ['koreanMeaning', 'isGrounded', 'recommendedAnswer'],
@@ -339,7 +341,8 @@ export class GeminiApiClient {
       `PRESENTATION SCRIPT:\n${script || '(No script provided)'}\n\n` +
       `AUDIENCE QUESTION:\n"${trimmedQuestion}"\n\n` +
       'Evaluate whether the question can be answered using only facts from the script. ' +
-      'Provide koreanMeaning (short Korean meaning, 1 line) and recommendedAnswer (short English answer, 1 line).';
+      'Provide koreanMeaning (full Korean translation of the question, up to 2 lines, max 38 Hangul chars) and recommendedAnswer (concise English answer to speak aloud, up to 2 lines, max 68 chars). ' +
+      'Both are shown on a full-screen 4-line G2 display: Q. on lines 0-1 and A. on lines 2-3, so keep them complete but concise.';
 
     try {
       const parsed = await this.executeGenerateContent<{

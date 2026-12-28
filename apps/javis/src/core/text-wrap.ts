@@ -51,69 +51,78 @@ export function getVisualWidth(text: string): number {
 /**
  * Wraps text into lines using word boundaries (spaces) respecting the visual width budget.
  * Handles English 34~38 chars and Korean 18~22 chars per line seamlessly.
+ *
+ * Truncation note: `truncateWithEllipsis` only adds '…' when content was actually
+ * dropped because it exceeded `maxLines`. Text that fits exactly within `maxLines`
+ * is returned untouched (no premature ellipsis).
  */
 export function wrapText(text: string, options: TextWrapOptions = {}): string[] {
   const budget = options.maxBudget ?? G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT;
   const maxLines = options.maxLines;
   const truncate = options.truncateWithEllipsis ?? false;
 
-  const rawParagraphs = text.split(/\r?\n/);
+  const paragraphs = text
+    .split(/\r?\n/)
+    .map((paragraph) => paragraph.trim())
+    .filter((paragraph) => paragraph.length > 0);
   const resultLines: string[] = [];
 
-  for (const paragraph of rawParagraphs) {
-    const trimmed = paragraph.trim();
-    if (!trimmed) {
-      if (resultLines.length > 0 || rawParagraphs.length > 1) {
-        // Empty paragraph line if desired, but skip excessive blank lines
-      }
-      continue;
-    }
+  // Returns true when the screen line budget is exhausted after pushing this line.
+  const pushLine = (line: string): boolean => {
+    if (!line) return false;
+    resultLines.push(line);
+    return maxLines !== undefined && resultLines.length >= maxLines;
+  };
 
-    const words = trimmed.split(/\s+/).filter(Boolean);
+  for (let pIdx = 0; pIdx < paragraphs.length; pIdx += 1) {
+    const words = paragraphs[pIdx].split(/\s+/).filter(Boolean);
     let currentLine = '';
 
-    for (const word of words) {
+    for (let wIdx = 0; wIdx < words.length; wIdx += 1) {
+      const word = words[wIdx];
       const candidate = currentLine ? `${currentLine} ${word}` : word;
       if (getVisualWidth(candidate) <= budget) {
         currentLine = candidate;
         continue;
       }
 
-      // Candidate exceeds budget
+      // Candidate exceeds budget: flush the current line. More content (this word) remains,
+      // so hitting maxLines here is a genuine truncation.
       if (currentLine) {
-        resultLines.push(currentLine);
-        if (maxLines !== undefined && resultLines.length === maxLines) {
-          if (truncate) {
-            applyEllipsis(resultLines, budget);
-          }
-          return resultLines;
+        const exhausted = pushLine(currentLine);
+        currentLine = '';
+        if (exhausted) {
+          return finalizeLines(resultLines, budget, truncate);
         }
-        // Try fitting the word on the fresh line
-        if (getVisualWidth(word) <= budget) {
-          currentLine = word;
-        } else {
-          // The single word is wider than the line budget: break character by character
-          currentLine = breakAndPushWord(word, budget, resultLines, maxLines, truncate);
-          if (maxLines !== undefined && resultLines.length >= maxLines) {
-            return resultLines.slice(0, maxLines);
-          }
-        }
-      } else {
-        // Current line was empty and word alone exceeds budget: break word
-        currentLine = breakAndPushWord(word, budget, resultLines, maxLines, truncate);
-        if (maxLines !== undefined && resultLines.length >= maxLines) {
-          return resultLines.slice(0, maxLines);
+      }
+
+      if (getVisualWidth(word) <= budget) {
+        currentLine = word;
+        continue;
+      }
+
+      // The single word is wider than a line budget: split it into chunks.
+      const chunks = splitLongWord(word, budget);
+      for (let cIdx = 0; cIdx < chunks.length; cIdx += 1) {
+        const isLastChunk = cIdx === chunks.length - 1;
+        if (isLastChunk) {
+          currentLine = chunks[cIdx];
+        } else if (pushLine(chunks[cIdx])) {
+          // Another chunk of the same word still remains: genuine truncation.
+          return finalizeLines(resultLines, budget, truncate);
         }
       }
     }
 
     if (currentLine) {
-      resultLines.push(currentLine);
-      if (maxLines !== undefined && resultLines.length === maxLines) {
-        if (truncate) {
-          applyEllipsis(resultLines, budget);
-        }
-        return resultLines;
+      const hasMoreParagraphs = pIdx < paragraphs.length - 1;
+      const exhausted = pushLine(currentLine);
+      currentLine = '';
+      if (exhausted) {
+        // Exact fit on the last paragraph is NOT truncation.
+        return hasMoreParagraphs
+          ? finalizeLines(resultLines, budget, truncate)
+          : resultLines.slice(0, maxLines);
       }
     }
   }
@@ -121,29 +130,30 @@ export function wrapText(text: string, options: TextWrapOptions = {}): string[] 
   return resultLines;
 }
 
-function breakAndPushWord(
-  word: string,
-  budget: number,
-  lines: string[],
-  maxLines?: number,
-  truncate?: boolean
-): string {
+/** Splits a single over-budget word into chunks that each fit within the budget. */
+function splitLongWord(word: string, budget: number): string[] {
+  const chunks: string[] = [];
   let slice = '';
   for (const ch of word) {
-    if (getVisualWidth(slice + ch) > budget) {
-      lines.push(slice);
-      if (maxLines !== undefined && lines.length === maxLines) {
-        if (truncate) {
-          applyEllipsis(lines, budget);
-        }
-        return '';
-      }
+    if (slice && getVisualWidth(slice + ch) > budget) {
+      chunks.push(slice);
       slice = ch;
     } else {
       slice += ch;
     }
   }
-  return slice;
+  if (slice) {
+    chunks.push(slice);
+  }
+  return chunks;
+}
+
+function finalizeLines(lines: string[], budget: number, truncate: boolean): string[] {
+  const copy = [...lines];
+  if (truncate) {
+    applyEllipsis(copy, budget);
+  }
+  return copy;
 }
 
 function applyEllipsis(lines: string[], budget: number): void {

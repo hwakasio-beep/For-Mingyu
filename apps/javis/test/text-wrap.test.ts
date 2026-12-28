@@ -66,6 +66,30 @@ test('wrapText: handles long words without spaces by breaking gracefully', () =>
   }
 });
 
+test('wrapText: exact fit within maxLines does NOT add a premature ellipsis; overflow does', () => {
+  // Fits on exactly 1 line -> returned untouched.
+  assert.deepEqual(
+    wrapText('hello world', { maxBudget: 11, maxLines: 1, truncateWithEllipsis: true }),
+    ['hello world']
+  );
+
+  // Fits on exactly 2 lines -> no ellipsis.
+  assert.deepEqual(
+    wrapText('hello world foo', { maxBudget: 11, maxLines: 2, truncateWithEllipsis: true }),
+    ['hello world', 'foo']
+  );
+
+  // Needs a 3rd line -> line 2 gets the ellipsis.
+  const over = wrapText('hello world foo bar bazz', {
+    maxBudget: 11,
+    maxLines: 2,
+    truncateWithEllipsis: true,
+  });
+  assert.equal(over.length, 2);
+  assert.equal(over[0], 'hello world');
+  assert.ok(over[1].endsWith('…'));
+});
+
 test('paginateScript: chunks lines into 3-line presentation pages', () => {
   const script = [
     'Line 1 of our presentation slide.',

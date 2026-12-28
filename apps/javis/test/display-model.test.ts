@@ -1,20 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  MAX_LINES,
   renderConversation,
   renderDisplay,
   renderPresentationNormal,
   renderPresentationQa,
   resolveStatusDot,
 } from '../src/core/display-model.ts';
+import { G2_DISPLAY } from '../src/core/display-constants.ts';
+import { getVisualWidth } from '../src/core/text-wrap.ts';
+import { renderG2DisplayHtml } from '../src/ui/g2-preview-view.ts';
 import type {
   ConversationDisplayState,
   PresentationDisplayState,
 } from '../src/types/display.ts';
 
+const LINE_BUDGET = G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT;
+
+/** Removes whitespace so wrapped lines can be compared with the original sentence. */
+function squash(text: string): string {
+  return text.replace(/\s+/g, '');
+}
+
 test('resolveStatusDot: single dot logic (● connected / ! disconnected)', () => {
   assert.equal(resolveStatusDot('connected'), '●');
   assert.equal(resolveStatusDot('disconnected'), '!');
+});
+
+test('MAX_LINES: 4-line 576×288 screen budget is unchanged', () => {
+  assert.equal(MAX_LINES, 4);
+  assert.equal(G2_DISPLAY.WIDTH, 576);
+  assert.equal(G2_DISPLAY.HEIGHT, 288);
 });
 
 test('renderPresentationNormal: renders 3 current (final) + 1 preview (interim) = 4 lines', () => {
@@ -73,7 +90,9 @@ test('renderPresentationNormal: handles short scripts gracefully by padding empt
   assert.equal(vm.totalLines.length, 4);
 });
 
-test('renderPresentationQa: reserved overlay layout (2 script + 1 Korean + 1 English answer = 4 lines)', () => {
+test('renderPresentationQa: full-screen 2+2 — long Korean question on lines 0–1, English answer on lines 2–3', () => {
+  const koreanQuestion = '지연 시간 수치를 더 명확히 설명해 주실 수 있나요?';
+  const englishAnswer = 'Yes, end-to-end latency is under 800ms.';
   const state: PresentationDisplayState = {
     mode: 'presentation',
     scriptLines: [
@@ -84,8 +103,8 @@ test('renderPresentationQa: reserved overlay layout (2 script + 1 Korean + 1 Eng
     connectionStatus: 'connected',
     qaOverlay: {
       questionText: 'Can you clarify the latency numbers?',
-      koreanMeaning: '지연 시간 수치를 더 명확히 설명해 주실 수 있나요?',
-      recommendedAnswer: 'Yes, end-to-end latency is under 800ms.',
+      koreanMeaning: koreanQuestion,
+      recommendedAnswer: englishAnswer,
     },
   };
 
@@ -93,39 +112,163 @@ test('renderPresentationQa: reserved overlay layout (2 script + 1 Korean + 1 Eng
   assert.equal(vm.type, 'presentation-qa');
   assert.equal(vm.statusDot, '●');
 
-  // Exactly 2 script lines
-  assert.equal(vm.scriptLines.length, 2);
-  assert.equal(vm.scriptLines[0].tone, 'muted');
-
-  // 1 Korean meaning line (muted)
+  // Q. Korean question wraps onto 2 full lines (0–1) — no single-line cut-off.
+  assert.equal(vm.questionLines.length, 2);
+  assert.ok(vm.questionLines[0].text.startsWith('Q. '));
+  assert.equal(vm.questionLines[0].tone, 'final');
+  assert.equal(vm.questionLines[1].tone, 'final');
+  assert.equal(vm.questionLines[1].isContinuation, true);
   assert.equal(
-    vm.koreanMeaning.text,
-    '지연 시간 수치를 더 명확히 설명해 주실 수 있나요?'
+    squash(vm.questionLines.map((l) => l.text).join(' ')),
+    squash(`Q. ${koreanQuestion}`),
+    'the whole Korean question must be visible across lines 0–1'
   );
-  assert.equal(vm.koreanMeaning.tone, 'muted');
+  for (const line of vm.questionLines) {
+    assert.ok(
+      getVisualWidth(line.text) <= LINE_BUDGET,
+      `question line exceeds the line budget: "${line.text}"`
+    );
+    assert.equal(line.text.includes('…'), false, 'no premature ellipsis on the question');
+  }
 
-  // 1 English recommended answer line (accent)
+  // A. English answer wraps onto 2 full lines (2–3) — no single-line cut-off.
+  assert.equal(vm.answerLines.length, 2);
+  assert.ok(vm.answerLines[0].text.startsWith('A. '));
+  assert.equal(vm.answerLines[0].tone, 'accent');
+  assert.equal(vm.answerLines[1].tone, 'accent');
+  assert.equal(vm.answerLines[1].isContinuation, true);
   assert.equal(
-    vm.recommendedAnswer.text,
-    'Yes, end-to-end latency is under 800ms.'
+    vm.answerLines.map((l) => l.text).join(' '),
+    `A. ${englishAnswer}`,
+    'the whole English answer must be visible across lines 2–3'
   );
-  assert.equal(vm.recommendedAnswer.tone, 'accent');
+  for (const line of vm.answerLines) {
+    assert.ok(
+      getVisualWidth(line.text) <= LINE_BUDGET,
+      `answer line exceeds the line budget: "${line.text}"`
+    );
+    assert.equal(line.text.includes('…'), false, 'no premature ellipsis on the answer');
+  }
 
-  // Total lines = exactly 4
+  // Exactly 4 lines, full-screen (the script is not shown while the overlay is open).
   assert.equal(vm.totalLines.length, 4);
+  assert.deepEqual(vm.totalLines, [...vm.questionLines, ...vm.answerLines]);
+  assert.equal(
+    vm.totalLines.some((l) => l.text.includes('Current script line being presented.')),
+    false
+  );
 });
 
-test('renderConversation: renders 2 rolling lines + 2 answer slots = 4 lines', () => {
+test('renderPresentationQa: a rare 3-line Korean question takes lines 0–2 and the answer stays on line 3 (3+1)', () => {
+  const longKoreanQuestion =
+    '이 발표에서 소개한 글래스 디스플레이 해상도와 지연 시간 최적화 방식을 조금 더 구체적으로 설명해 주실 수 있을까요?';
+  const state: PresentationDisplayState = {
+    mode: 'presentation',
+    scriptLines: ['Script line one.', 'Script line two.'],
+    currentLineIndex: 0,
+    connectionStatus: 'connected',
+    qaOverlay: {
+      questionText:
+        'Could you explain in more detail the display resolution and latency optimization you introduced?',
+      koreanMeaning: longKoreanQuestion,
+      recommendedAnswer: 'Yes, end-to-end latency is under 800ms.',
+    },
+  };
+
+  const vm = renderPresentationQa(state);
+
+  assert.equal(vm.questionLines.length, 3);
+  assert.equal(vm.answerLines.length, 1);
+  assert.equal(vm.totalLines.length, 4);
+  assert.deepEqual(vm.totalLines, [...vm.questionLines, ...vm.answerLines]);
+
+  // The whole 3-line question is preserved without dropping anything.
+  assert.equal(
+    squash(vm.questionLines.map((l) => l.text).join(' ')),
+    squash(`Q. ${longKoreanQuestion}`)
+  );
+  assert.equal(vm.questionLines.some((l) => l.text.includes('…')), false);
+  for (const line of vm.questionLines) {
+    assert.ok(getVisualWidth(line.text) <= LINE_BUDGET);
+  }
+
+  // Line 3 still carries the English answer (prefix intact, accent tone).
+  assert.ok(vm.totalLines[3].text.startsWith('A. '));
+  assert.equal(vm.totalLines[3].tone, 'accent');
+  assert.ok(vm.totalLines[3].text.includes('Yes, end-to-end latency'));
+});
+
+test('renderPresentationQa: a question longer than 3 lines is ellipsized at line 2 and the answer still keeps line 3', () => {
+  const veryLongQuestion =
+    '이 발표에서 소개한 글래스 디스플레이 해상도와 지연 시간 최적화 방식을 조금 더 구체적으로 설명해 주실 수 있을까요? 그리고 배터리 소모와 발열 관리 방식과 향후 로드맵에 대해서도 자세히 말씀해 주시면 감사하겠습니다.';
+  const state: PresentationDisplayState = {
+    mode: 'presentation',
+    scriptLines: ['Script line one.'],
+    currentLineIndex: 0,
+    connectionStatus: 'disconnected',
+    qaOverlay: {
+      questionText: 'Long question',
+      koreanMeaning: veryLongQuestion,
+      recommendedAnswer: 'Good question — let me follow up after the talk.',
+    },
+  };
+
+  const vm = renderPresentationQa(state);
+
+  assert.equal(vm.statusDot, '!');
+  assert.equal(vm.questionLines.length, 3);
+  assert.equal(vm.answerLines.length, 1);
+  assert.equal(vm.totalLines.length, 4);
+  assert.ok(
+    vm.questionLines[2].text.endsWith('…'),
+    'only the overflowing 4th+ line is ellipsized on line 2'
+  );
+  assert.ok(vm.totalLines[3].text.startsWith('A. '));
+  assert.equal(vm.totalLines[3].tone, 'accent');
+});
+
+test('renderPresentationQa: dismissing the overlay returns the exact same script page', () => {
+  const baseState: PresentationDisplayState = {
+    mode: 'presentation',
+    scriptLines: [
+      'Line 1: Good morning everyone.',
+      'Line 2: Today we present JAVIS.',
+      'Line 3: An AI assistant on Even G2.',
+      'Line 4: This is the preview line.',
+      'Line 5: Later in the presentation.',
+    ],
+    currentLineIndex: 1,
+    connectionStatus: 'connected',
+    qaOverlay: null,
+  };
+
+  const before = renderDisplay(baseState);
+  assert.equal(before.type, 'presentation-normal');
+
+  const whileOverlayOpen = renderDisplay({
+    ...baseState,
+    qaOverlay: {
+      questionText: 'Can you clarify the latency numbers?',
+      koreanMeaning: '지연 시간 수치를 더 명확히 설명해 주실 수 있나요?',
+      recommendedAnswer: 'Yes, end-to-end latency is under 800ms.',
+    },
+  });
+  assert.equal(whileOverlayOpen.type, 'presentation-qa');
+
+  // `next` or the 12s auto-hide clears qaOverlay -> the identical script page is back.
+  const after = renderDisplay({ ...baseState, qaOverlay: null });
+  assert.equal(after.type, 'presentation-normal');
+  assert.deepEqual(after, before);
+});
+
+test('renderConversation: 1-line original + 1-line translation + 2 suggestions = 4 lines (no truncation)', () => {
   const state: ConversationDisplayState = {
     mode: 'conversation',
     rollingLines: [
-      { text: 'Interim speech recognition...', tone: 'interim' },
-      { text: 'Did you finish the review yesterday?', tone: 'final' },
+      { text: 'Did you finish the review yesterday?', tone: 'interim' },
+      { text: '어제 리뷰 끝냈어요?', tone: 'final' },
     ],
-    answerSlots: [
-      'Yes, I submitted the feedback this morning.',
-      'Still wrapping it up, will send it by noon.',
-    ],
+    answerSlots: ['Yes, I submitted it.', 'Still wrapping up.'],
     connectionStatus: 'connected',
   };
 
@@ -133,19 +276,152 @@ test('renderConversation: renders 2 rolling lines + 2 answer slots = 4 lines', (
   assert.equal(vm.type, 'conversation');
   assert.equal(vm.statusDot, '●');
 
-  // 2 rolling lines
+  // Normal-length transcript stays intact on lines 0–1.
   assert.equal(vm.rollingLines.length, 2);
+  assert.equal(vm.rollingLines[0].text, 'Did you finish the review yesterday?');
   assert.equal(vm.rollingLines[0].tone, 'interim');
+  assert.equal(vm.rollingLines[1].text, '어제 리뷰 끝냈어요?');
   assert.equal(vm.rollingLines[1].tone, 'final');
+  assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
 
-  // 2 answer slots
+  // Suggestions keep lines 2–3.
   assert.equal(vm.answerSlots.length, 2);
-  assert.equal(vm.answerSlots[0].text, 'Yes, I submitted the feedback this morning.');
+  assert.equal(vm.answerSlots[0].text, 'Yes, I submitted it.');
   assert.equal(vm.answerSlots[0].tone, 'accent');
+  assert.equal(vm.answerSlots[1].text, 'Still wrapping up.');
   assert.equal(vm.answerSlots[1].tone, 'primary');
 
-  // Total lines = exactly 4
   assert.equal(vm.totalLines.length, 4);
+  assert.deepEqual(vm.totalLines, [...vm.rollingLines, ...vm.answerSlots]);
+});
+
+test('renderConversation: without suggestions, original wraps lines 0–1 and translation wraps lines 2–3 (whole sentence visible)', () => {
+  const original = 'Today we are presenting our new JAVIS assistant for Even G2.';
+  const translation = '오늘 우리는 이븐 G2를 위한 새로운 자비스 어시스턴트를 소개합니다.';
+  const state: ConversationDisplayState = {
+    mode: 'conversation',
+    rollingLines: [
+      { text: original, tone: 'interim' },
+      { text: translation, tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'connected',
+  };
+
+  const vm = renderConversation(state);
+
+  assert.equal(vm.answerSlots.length, 0);
+  assert.equal(vm.rollingLines.length, 4);
+  assert.equal(vm.totalLines.length, 4);
+  assert.deepEqual(vm.totalLines, vm.rollingLines);
+
+  // Lines 0–1: original, wrapped over 2 lines, nothing dropped.
+  assert.equal(squash(vm.rollingLines.slice(0, 2).map((l) => l.text).join(' ')), squash(original));
+  assert.equal(vm.rollingLines[0].tone, 'interim');
+  assert.equal(vm.rollingLines[1].tone, 'interim');
+  assert.equal(vm.rollingLines[1].isContinuation, true);
+  assert.equal(vm.rollingLines[0].isContinuation, undefined);
+
+  // Lines 2–3: translation, wrapped over 2 lines, nothing dropped.
+  assert.equal(squash(vm.rollingLines.slice(2, 4).map((l) => l.text).join(' ')), squash(translation));
+  assert.equal(vm.rollingLines[2].tone, 'final');
+  assert.equal(vm.rollingLines[3].tone, 'final');
+  assert.equal(vm.rollingLines[3].isContinuation, true);
+  assert.equal(vm.rollingLines[2].isContinuation, undefined);
+
+  assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
+  for (const line of vm.rollingLines) {
+    assert.ok(getVisualWidth(line.text) <= LINE_BUDGET);
+  }
+});
+
+test('renderConversation: a single long utterance uses the full 4-line budget instead of a premature single-line cut', () => {
+  const utterance =
+    'Today we are presenting our new JAVIS assistant for Even G2 smart glasses with complete wrapping.';
+  const state: ConversationDisplayState = {
+    mode: 'conversation',
+    rollingLines: [
+      { text: '', tone: 'interim' },
+      { text: utterance, tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'connected',
+  };
+
+  const vm = renderConversation(state);
+
+  assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.rollingLines.length, 4);
+  assert.ok(vm.rollingLines[0].text.length > 0, 'text starts on line 0 (no empty top half)');
+  assert.equal(squash(vm.rollingLines.map((l) => l.text).join(' ')), squash(utterance));
+  assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
+});
+
+test('renderConversation: one suggestion active lets a long translation borrow the spare line', () => {
+  const original = 'Did you finish the review yesterday?';
+  const translation = '오늘 우리는 이븐 G2를 위한 새로운 자비스 어시스턴트를 소개합니다.';
+  const state: ConversationDisplayState = {
+    mode: 'conversation',
+    rollingLines: [
+      { text: original, tone: 'interim' },
+      { text: translation, tone: 'final' },
+    ],
+    answerSlots: ['Sure.', ''],
+    connectionStatus: 'connected',
+  };
+
+  const vm = renderConversation(state);
+
+  assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.answerSlots.length, 1);
+  assert.equal(vm.answerSlots[0].text, 'Sure.');
+  assert.equal(squash(vm.rollingLines.map((l) => l.text).join(' ')), squash(original + translation));
+  assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
+});
+
+test('renderConversation: an extreme utterance is capped with an ellipsis instead of overflowing the 4-line budget', () => {
+  const extreme = 'This sentence '.repeat(30).trim();
+  const state: ConversationDisplayState = {
+    mode: 'conversation',
+    rollingLines: [
+      { text: extreme, tone: 'final' },
+      { text: '아주 긴 문장이 계속 이어지는 경우를 위한 테스트입니다. '.repeat(4).trim(), tone: 'final' },
+    ],
+    answerSlots: ['', ''],
+    connectionStatus: 'disconnected',
+  };
+
+  const vm = renderConversation(state);
+
+  assert.equal(vm.statusDot, '!');
+  assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.totalLines.some((l) => l.text.endsWith('…')), true);
+  for (const line of vm.totalLines) {
+    assert.ok(getVisualWidth(line.text) <= LINE_BUDGET);
+  }
+});
+
+test('renderG2DisplayHtml: Q&A preview renders all 4 wrapped lines without CSS ellipsis clipping', () => {
+  const koreanQuestion = '지연 시간 수치를 더 명확히 설명해 주실 수 있나요?';
+  const englishAnswer = 'Yes, end-to-end latency is under 800ms.';
+  const vm = renderPresentationQa({
+    mode: 'presentation',
+    scriptLines: ['Script line one.', 'Script line two.'],
+    currentLineIndex: 0,
+    connectionStatus: 'connected',
+    qaOverlay: {
+      questionText: 'Can you clarify the latency numbers?',
+      koreanMeaning: koreanQuestion,
+      recommendedAnswer: englishAnswer,
+    },
+  });
+
+  const html = renderG2DisplayHtml(vm);
+  for (const line of vm.totalLines) {
+    assert.ok(html.includes(line.text), `preview must show line: "${line.text}"`);
+  }
+  assert.equal(html.includes('text-overflow:ellipsis'), false);
+  assert.equal(html.includes('Q&amp;A'), true);
 });
 
 test('renderDisplay: dispatches correctly by mode and overlay presence', () => {
@@ -165,7 +441,12 @@ test('renderDisplay: dispatches correctly by mode and overlay presence', () => {
       recommendedAnswer: 'A',
     },
   };
-  assert.equal(renderDisplay(qaState).type, 'presentation-qa');
+  const qaVm = renderDisplay(qaState);
+  assert.equal(qaVm.type, 'presentation-qa');
+  if (qaVm.type === 'presentation-qa') {
+    assert.equal(qaVm.totalLines.length, 4);
+    assert.ok(qaVm.totalLines[0].text.startsWith('Q. '));
+  }
 
   const convState: ConversationDisplayState = {
     mode: 'conversation',
@@ -173,5 +454,7 @@ test('renderDisplay: dispatches correctly by mode and overlay presence', () => {
     answerSlots: [],
     connectionStatus: 'disconnected',
   };
-  assert.equal(renderDisplay(convState).type, 'conversation');
+  const convVm = renderDisplay(convState);
+  assert.equal(convVm.type, 'conversation');
+  assert.equal(convVm.totalLines.length, 4);
 });
