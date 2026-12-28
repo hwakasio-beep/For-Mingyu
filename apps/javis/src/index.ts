@@ -76,6 +76,58 @@ export {
   PresentationScriptSession,
 } from './remote/remote-controller.ts';
 
+// Audio Bridge
+export {
+  G2MicrophoneBridge,
+  type AudioErrorCallback,
+  type EvenAppAudioBridgeLike,
+  type G2MicrophoneBridgeOptions,
+  type PcmChunkCallback,
+} from './audio/g2-mic-bridge.ts';
+
+// STT & Session
+export {
+  AUDIO_PCM_CONFIG,
+  type EarlyKeyValidationResult,
+  type SttClientConfig,
+  type SttErrorEvent,
+  type SttStreamingClient,
+  type SttTranscriptEvent,
+  type TranslationHook,
+} from './stt/types.ts';
+
+export {
+  SONIOX_WS_URL,
+  SonioxSttClient,
+  type SonioxClientOptions,
+  type SonioxMessagePayload,
+  type SonioxToken,
+} from './stt/soniox-client.ts';
+
+export {
+  DEEPGRAM_WS_BASE_URL,
+  DeepgramSttClient,
+  type DeepgramAlternative,
+  type DeepgramChannel,
+  type DeepgramClientOptions,
+  type DeepgramMessagePayload,
+} from './stt/deepgram-client.ts';
+
+export {
+  SttSessionManager,
+  validateApiKeysForStart,
+  type BackoffScheduleOptions,
+  type SttSessionCallbacks,
+  type SttSessionManagerOptions,
+} from './stt/stt-session-manager.ts';
+
+// Security
+export {
+  createSafeError,
+  maskKey,
+  sanitizeMessage,
+} from './security/masking.ts';
+
 // Storage
 export {
   loadApiKeys,

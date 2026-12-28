@@ -9,6 +9,16 @@
     {
       "name": "g2-microphone",
       "desc": "발표 및 대화 상황에서 실시간 음성을 인식하기 위해 G2 마이크를 사용합니다."
+    },
+    {
+      "name": "network",
+      "desc": "실시간 음성인식(STT) 및 번역 서비스를 위해 외부 API 서버와 통신합니다.",
+      "whitelist": [
+        "https://stt-rt.soniox.com",
+        "wss://stt-rt.soniox.com",
+        "wss://api.deepgram.com",
+        "https://generativelanguage.googleapis.com"
+      ]
     }
   ],
   "supported_languages": [

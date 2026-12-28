@@ -9,9 +9,10 @@ import type {
   ConversationViewModel,
   StatusDot,
 } from '../types/display.ts';
+import type { ConnectionStatus } from '../types/app-state.ts';
 import { G2_DISPLAY } from './display-constants.ts';
 
-export function resolveStatusDot(connectionStatus: 'connected' | 'disconnected'): StatusDot {
+export function resolveStatusDot(connectionStatus: ConnectionStatus): StatusDot {
   return connectionStatus === 'connected' ? '●' : '!';
 }
 

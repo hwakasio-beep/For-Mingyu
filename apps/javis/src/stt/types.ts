@@ -1,0 +1,62 @@
+import type { AppMode, SttEngine } from '../types/app-state.ts';
+
+/** Required 16kHz / 16-bit LE / mono PCM format for both Soniox and Deepgram */
+export const AUDIO_PCM_CONFIG = {
+  sampleRate: 16000,
+  bitDepth: 16,
+  channels: 1,
+  encoding: 'linear16',
+} as const;
+
+export interface SttTranscriptEvent {
+  text: string;
+  isFinal: boolean;
+  language?: string;
+  translation?: string;
+  timestampMs: number;
+  source: SttEngine;
+}
+
+export interface SttErrorEvent {
+  code: string;
+  message: string;
+  fatal?: boolean;
+  source: SttEngine;
+}
+
+export interface SttClientConfig {
+  apiKey: string;
+  mode: AppMode;
+  targetLanguage?: string;
+  endpointUrl?: string;
+  connectTimeoutMs?: number;
+  /** Optional translation hook placeholder for engines without native translation (e.g. Deepgram) */
+  translationHook?: TranslationHook;
+}
+
+/**
+ * Placeholder hook interface for Deepgram real-time translation (to be implemented with Gemini in Phase 3/3).
+ */
+export type TranslationHook = (
+  text: string,
+  sourceLang?: string,
+  targetLang?: string
+) => Promise<string>;
+
+export interface SttStreamingClient {
+  readonly isConnected: boolean;
+  readonly engine: SttEngine;
+  connect(config: SttClientConfig): Promise<void>;
+  sendAudioChunk(chunk: ArrayBuffer | Uint8Array | Int16Array): void;
+  disconnect(): Promise<void>;
+  onTranscript(listener: (event: SttTranscriptEvent) => void): () => void;
+  onError(listener: (event: SttErrorEvent) => void): () => void;
+}
+
+/**
+ * Early validation result for API keys before opening sockets or audio streams.
+ */
+export interface EarlyKeyValidationResult {
+  valid: boolean;
+  guideMessage?: string;
+}
