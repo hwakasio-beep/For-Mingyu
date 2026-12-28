@@ -71,6 +71,22 @@ export {
   type ScriptFileMeta,
 } from './core/script-loader.ts';
 
+export {
+  DEFAULT_KNOWLEDGE_SNIPPET_CHARS,
+  KNOWLEDGE_CHUNK_TARGET_CHARS,
+  KNOWLEDGE_FILE_ACCEPT,
+  KnowledgeStore,
+  MAX_KNOWLEDGE_FILES,
+  MAX_KNOWLEDGE_TOTAL_CHARS,
+  formatCharCount,
+  formatKnowledgeLoadedStatus,
+  resolveKnowledgeContext,
+  type KnowledgeAddErrorCode,
+  type KnowledgeAddResult,
+  type KnowledgeContextProvider,
+  type KnowledgeFileEntry,
+} from './core/knowledge-store.ts';
+
 // Remote
 export {
   PageProMaxRemoteController,
@@ -166,6 +182,7 @@ export {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_REQUEST_TIMEOUT_MS,
   PRESENTATION_OFF_SCRIPT_FALLBACK,
+  buildKnowledgeContextBlock,
   type ConversationSuggestionResponse,
   type GeminiClientOptions,
   type PresentationQaResponse,

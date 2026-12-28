@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PresentationQaManager } from '../src/core/presentation-qa-manager.ts';
+import { KnowledgeStore } from '../src/core/knowledge-store.ts';
 import { GeminiApiClient } from '../src/gemini/gemini-client.ts';
 import type { PresentationQaOverlayState } from '../types/display.ts';
 
@@ -236,4 +237,44 @@ test('PresentationQaManager: plain statements or interim utterances do not open 
   });
   assert.equal(callCount, 0);
   assert.equal(manager.isOverlayActive(), false);
+});
+
+test('PresentationQaManager: passes query-matched knowledge snippet to generatePresentationAnswer', async () => {
+  const calls: Array<{ q: string; script?: string; knowledge?: string }> = [];
+  const mockGemini = {
+    preloadPresentationScript: () => {},
+    generatePresentationAnswer: async (q: string, script?: string, knowledge?: string) => {
+      calls.push({ q, script, knowledge });
+      return {
+        koreanMeaning: '공장 예산은?',
+        recommendedAnswer: 'It is 4.2 billion won.',
+        isGrounded: true,
+      };
+    },
+  } as unknown as GeminiApiClient;
+
+  const store = new KnowledgeStore();
+  const content = 'The 2027 budget for the Cheongju plant is 4.2 billion won.';
+  store.addFile('budget.txt', content.length, 'text/plain', content);
+
+  const manager = new PresentationQaManager({ geminiClient: mockGemini, knowledgeStore: store });
+  await manager.handleTranscript({
+    text: 'What is the plant budget?',
+    isFinal: true,
+  });
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].script, undefined);
+  assert.ok(calls[0].knowledge?.includes('=== budget.txt ==='));
+  assert.ok(calls[0].knowledge?.includes('4.2 billion won'));
+  assert.ok(manager.isOverlayActive());
+  assert.equal(manager.overlay?.recommendedAnswer, 'It is 4.2 billion won.');
+
+  // Without a knowledge store, the knowledge argument stays undefined.
+  const legacyManager = new PresentationQaManager({ geminiClient: mockGemini });
+  await legacyManager.handleTranscript({
+    text: 'What is the display size?',
+    isFinal: true,
+  });
+  assert.equal(calls[1].knowledge, undefined);
 });
