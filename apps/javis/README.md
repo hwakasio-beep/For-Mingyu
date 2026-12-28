@@ -6,6 +6,7 @@ Even G2 스마트 글래스(576×288 단색 그린 OLED)를 위한 발표 텔레
 
 ### 1. 발표 모드 (Presentation Mode — 영어 전용)
 - **576×288 OLED 디스플레이 최적화**: 현재 3줄(크게, bright) + 다음 1줄(연하게, interim preview) = 총 4줄 레이아웃 (영문 34~38자 기준 단어 단위 자동 줄바꿈)
+- **실물 G2 안경 렌즈 출력**: 앱 시작 시 `createStartUpPageContainer`로 576×288 전체 화면 텍스트 컨테이너(`javis-main`)를 1회 생성하고, 발표·Q&A·대화 화면이 바뀔 때마다 `textContainerUpgrade`로 4줄 프레임을 전송합니다(동일 프레임 중복 제거 + 120ms 스로틀. 일반 브라우저처럼 Even App 브리지가 없으면 조용히 무시)
 - **대본 컨텍스트 사전 로드 (1회)**: 발표 시작 시 대본을 Gemini 컨텍스트에 1회 미리 로드하여 저지연 Q&A 유지
 - **돌발 질문 감지 & Q&A 전체화면 오버레이**:
   - 돌발 영어 질문 감지 시 대본을 가리는 전체화면 4줄 레이아웃: 상단 2줄 = 한글 질문 전체 (`Q. ...`) + 하단 2줄 = 영어 추천 답변 전체 (`A. ...`) — 단어 단위 자동 줄바꿈으로 안경 화면에서 잘림 0
@@ -40,10 +41,13 @@ Even G2 스마트 글래스(576×288 단색 그린 OLED)를 위한 발표 텔레
 - **온디바이스 관련 구간 선택**: 질문 키워드(한글·영문 화이트스페이스/바이그램 매칭)로 모든 파일의 문단을 채점해 가장 관련 있는 구간(최대 12,000자)만 Gemini 답변 프롬프트에 전달 (네트워크 호출 없음)
 - **공용 적용**: 같은 업무 지식 저장소가 발표 모드 Q&A와 대화 모드 추천 답변에 모두 전달됨
 
+- **Gemini 답변 안정화**: `maxOutputTokens 1024` + 모델별 `thinkingConfig`(Gemini 2.5 Flash/Flash-Lite는 `thinkingBudget: 0`으로 내부 사고 끄기, 2.5 Pro는 생략, Gemini 3.x는 `thinkingLevel: 'low'`). `candidates` 누락·빈 `parts`·잘린 JSON 등 비정상 응답은 안전한 한국어 오류로 처리하고 각 모드 폴백으로 복귀
+- **API 키 자동 저장**: 키 입력란에 입력·붙여넣기만 해도 디바운스 후 바로 localStorage에 저장(비밀번호 마스킹 유지), STT 엔진 버튼을 바꾸면 시작 버튼 문구도 즉시 갱신
+
 ### 4. 음성 스트리밍 & 실시간 번역
-- **G2 글래스 마이크 (16kHz / 16-bit LE / Mono PCM)**: `audioControl(true)` 호출 전 `waitForEvenAppBridge()` / `createStartUpPageContainer` 호출로 실기 글래스 마이크 호환성 보장
+- **G2 글래스 마이크 (16kHz / 16-bit LE / Mono PCM)**: `audioControl(true)` 호출 전 `createStartUpPageContainer`(576×288 텍스트 컨테이너)를 1회 생성. PCM 청크는 `byteOffset`~`byteLength` 범위만 정확히 슬라이싱해 전송(서브어레이의 불필요한 버퍼 바이트 차단)
 - **Soniox STT 스트리밍**: `stt-rt-v6` 모델, `['soniox-api-key', key]` 서브프로토콜, 실시간 원문 + 번역 스트리밍
-- **Deepgram STT 스트리밍**: `nova-3` 모델, 대화 모드 `language=multi`, 번역은 확정(`is_final`) 문장만 Gemini 빠른 번역 경로로 연결 (interim은 번역 호출 0회, 늦게 도착한 이전 응답은 폐기)
+- **Deepgram STT 스트리밍**: `nova-3` 모델, `language` 힌트를 모드/선택 언어에 맞게 항상 전달(발표 `en`, 대화 `multi`, 명시 언어 예: `ja`·`zh`·`ko` 우선), 번역은 확정(`is_final`) 문장만 Gemini 빠른 번역 경로로 연결 (interim은 번역 호출 0회, 늦게 도착한 이전 응답은 폐기)
 - **지수 백오프 자동 재연결**: 500ms → 1000ms → 2000ms ... (최대 10초 캡), 이전 final 텍스트 보존, 단일 타이머 가드
 
 > ⚠️ **보안 안내**: 본 저장소는 공개 저장소입니다. API 키는 절대로 코드, 커밋, 로그, 에러, `.env` 파일에 기록하지 않습니다. 모든 API 키는 사용자의 폰 브라우저 `localStorage`에만 안전하게 보관됩니다. Gemini API 키는 URL 쿼리(`?key=`)가 아닌 `x-goog-api-key` 요청 헤더로 전송됩니다.
@@ -71,6 +75,7 @@ npm run pack
 - **Package ID**: `com.formingyu.javis`
 - **App Name**: `JAVIS`
 - **Min SDK Version**: `0.0.16`
+- **App Icon**: `public/icon.png` — 24×24 RGBA PNG, `#F4F4F4` 단색 `J✨` 아이콘(2×2 블록 규칙 준수). Vite가 빌드 시 `dist/icon.png`로 복사해 `.ehpk` 안에 포함합니다. Even Hub `app.json`에는 아이콘 필드가 없고, 스토어 목록 아이콘은 `evenhub create ... --icon public/icon.png`(또는 `evenhub update --icon public/icon.png`)로 업로드합니다.
 - **Permissions**: `g2-microphone`, `network`
 - **Network Whitelist**:
   - `https://stt-rt.soniox.com`

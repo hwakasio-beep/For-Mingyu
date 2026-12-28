@@ -1,8 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SonioxSttClient, SONIOX_DEFAULT_MODEL } from '../src/stt/soniox-client.ts';
-import { DeepgramSttClient } from '../src/stt/deepgram-client.ts';
-import type { SttTranscriptEvent } from '../src/stt/types.ts';
+import {
+  DeepgramSttClient,
+  resolveDeepgramLanguage,
+} from '../src/stt/deepgram-client.ts';
+import { SttSessionManager } from '../src/stt/stt-session-manager.ts';
+import { toExactPcmArrayBuffer } from '../src/stt/pcm-buffer.ts';
+import type {
+  SttClientConfig,
+  SttStreamingClient,
+  SttTranscriptEvent,
+} from '../src/stt/types.ts';
 
 class MockWebSocketBase {
   public readyState = 1; // WS_OPEN
@@ -484,4 +493,216 @@ test('DeepgramSttClient: late out-of-order translation response never overwrites
   assert.equal(transcripts[0].text, 'Second final');
 
   await client.disconnect();
+});
+
+function bytesOf(sent: unknown): Uint8Array {
+  assert.ok(sent instanceof ArrayBuffer, 'chunk is sent as an exact ArrayBuffer');
+  return new Uint8Array(sent);
+}
+
+test('toExactPcmArrayBuffer: slices typed-array views to [byteOffset, byteOffset + byteLength)', () => {
+  const backing = new ArrayBuffer(16);
+  new Uint8Array(backing).set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+
+  // Uint8Array subarray with non-zero byteOffset.
+  const u8 = new Uint8Array(backing, 4, 6);
+  assert.deepEqual(Array.from(bytesOf(toExactPcmArrayBuffer(u8))), [4, 5, 6, 7, 8, 9]);
+
+  // Int16Array subarray: byteOffset is 2 bytes, byteLength is 3 samples * 2 = 6 bytes.
+  const i16 = new Int16Array(backing, 2, 3);
+  const i16Out = bytesOf(toExactPcmArrayBuffer(i16));
+  assert.equal(i16Out.byteLength, 6);
+  assert.deepEqual(Array.from(i16Out), [2, 3, 4, 5, 6, 7]);
+
+  // Full ArrayBuffer passes through untouched.
+  const full = toExactPcmArrayBuffer(backing);
+  assert.equal(full, backing);
+  assert.equal(full.byteLength, 16);
+});
+
+test('SonioxSttClient: sendAudioChunk transmits only the sliced PCM view bytes (no stray buffer bytes)', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockSonioxWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new SonioxSttClient({ webSocketClass: MockSonioxWs as any });
+  await client.connect({ apiKey: 'soniox-key', mode: 'presentation' });
+
+  // sentMessages[0] is the JSON init frame; audio chunks follow.
+  assert.equal(activeWs!.sentMessages.length, 1);
+
+  const backing = new ArrayBuffer(16);
+  new Uint8Array(backing).set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+
+  const sub = new Uint8Array(backing, 4, 6); // byteOffset 4, byteLength 6
+  client.sendAudioChunk(sub);
+  const sentSub = bytesOf(activeWs!.sentMessages[1]);
+  assert.equal(sentSub.byteLength, 6, 'must not send the whole 16-byte backing buffer');
+  assert.deepEqual(Array.from(sentSub), [4, 5, 6, 7, 8, 9]);
+
+  const i16 = new Int16Array(backing, 2, 3); // byteOffset 2, byteLength 6
+  client.sendAudioChunk(i16);
+  const sentI16 = bytesOf(activeWs!.sentMessages[2]);
+  assert.equal(sentI16.byteLength, 6);
+  assert.deepEqual(Array.from(sentI16), [2, 3, 4, 5, 6, 7]);
+
+  await client.disconnect();
+});
+
+test('DeepgramSttClient: sendAudioChunk transmits only the sliced PCM view bytes (no stray buffer bytes)', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({ webSocketClass: MockDeepgramWs as any });
+  await client.connect({ apiKey: 'deepgram-key', mode: 'conversation' });
+
+  const backing = new ArrayBuffer(16);
+  new Uint8Array(backing).set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+
+  const sub = new Uint8Array(backing, 5, 4); // byteOffset 5, byteLength 4
+  client.sendAudioChunk(sub);
+  const sentSub = bytesOf(activeWs!.sentMessages[0]);
+  assert.equal(sentSub.byteLength, 4);
+  assert.deepEqual(Array.from(sentSub), [5, 6, 7, 8]);
+
+  const i16 = new Int16Array(backing, 6, 2); // byteOffset 6, byteLength 4
+  client.sendAudioChunk(i16);
+  const sentI16 = bytesOf(activeWs!.sentMessages[1]);
+  assert.equal(sentI16.byteLength, 4);
+  assert.deepEqual(Array.from(sentI16), [6, 7, 8, 9]);
+
+  await client.disconnect();
+});
+
+test('resolveDeepgramLanguage: matches selected mode/language (never omitted)', () => {
+  assert.equal(resolveDeepgramLanguage('presentation'), 'en');
+  assert.equal(resolveDeepgramLanguage('conversation'), 'multi');
+  assert.equal(resolveDeepgramLanguage('conversation', 'ja'), 'ja');
+  assert.equal(resolveDeepgramLanguage('conversation', ' KO '), 'ko');
+  assert.equal(resolveDeepgramLanguage('presentation', 'en'), 'en');
+  assert.equal(resolveDeepgramLanguage('conversation', 'multi'), 'multi');
+  assert.equal(resolveDeepgramLanguage('presentation', 'auto'), 'en');
+  assert.equal(resolveDeepgramLanguage('conversation', 'unknown'), 'multi');
+  assert.equal(resolveDeepgramLanguage('conversation', '   '), 'multi');
+});
+
+test('DeepgramSttClient: explicit language parameter overrides conversation multi hint', async () => {
+  let endpointUsed = '';
+
+  class MockDeepgramWs extends MockWebSocketBase {
+    constructor(url: string) {
+      super();
+      endpointUsed = url;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new DeepgramSttClient({ webSocketClass: MockDeepgramWs as any });
+  await client.connect({ apiKey: 'deepgram-key', mode: 'conversation', language: ' JA ' });
+
+  assert.ok(endpointUsed.includes('model=nova-3'));
+  assert.ok(endpointUsed.includes('language=ja'));
+  assert.equal(endpointUsed.includes('language=multi'), false);
+  assert.equal(endpointUsed.includes('detect_language'), false);
+
+  await client.disconnect();
+});
+
+test('SonioxSttClient: explicit language narrows language_hints, multi keeps the conversation set', async () => {
+  let activeWs: MockWebSocketBase | null = null;
+
+  class MockSonioxWs extends MockWebSocketBase {
+    constructor() {
+      super();
+      activeWs = this;
+      setTimeout(() => this.emit('open'), 1);
+    }
+  }
+
+  const client = new SonioxSttClient({ webSocketClass: MockSonioxWs as any });
+
+  await client.connect({ apiKey: 'soniox-key', mode: 'conversation', language: 'ja' });
+  const jaConfig = JSON.parse((activeWs as any).sentMessages[0] as string);
+  assert.deepEqual(jaConfig.language_hints, ['ja']);
+  assert.deepEqual(jaConfig.translation, { type: 'one_way', target_language: 'ko' });
+  await client.disconnect();
+
+  await client.connect({ apiKey: 'soniox-key', mode: 'conversation', language: 'multi' });
+  const multiConfig = JSON.parse((activeWs as any).sentMessages[0] as string);
+  assert.deepEqual(multiConfig.language_hints, ['en', 'ja', 'zh', 'ko']);
+  await client.disconnect();
+});
+
+test('SttSessionManager: forwards explicit language + targetLanguage to the STT client config (defaults by mode)', async () => {
+  const capturedConfigs: SttClientConfig[] = [];
+
+  const mockClient: SttStreamingClient = {
+    isConnected: false,
+    engine: 'deepgram',
+    connect: async (config: SttClientConfig) => {
+      capturedConfigs.push(config);
+    },
+    sendAudioChunk: () => {},
+    disconnect: async () => {},
+    onTranscript: () => () => {},
+    onError: () => () => {},
+  };
+
+  const manager = new SttSessionManager({
+    createClient: () => mockClient,
+    micBridge: {
+      start: async () => true,
+      stop: async () => {},
+      destroy: () => {},
+      onPcmChunk: () => () => {},
+      onError: () => () => {},
+      lastGuideMessage: null,
+    } as any,
+  });
+
+  const res = await manager.start({
+    engine: 'deepgram',
+    mode: 'conversation',
+    keys: { soniox: '', deepgram: 'dg-key', gemini: 'gm-key' },
+    language: 'ja',
+    targetLanguage: 'ko',
+  });
+  assert.equal(res.success, true);
+  assert.equal(capturedConfigs.length, 1);
+  assert.equal(capturedConfigs[0].language, 'ja');
+  assert.equal(capturedConfigs[0].targetLanguage, 'ko');
+  await manager.stop();
+
+  // Presentation mode without an explicit language -> 'en'.
+  const res2 = await manager.start({
+    engine: 'soniox',
+    mode: 'presentation',
+    keys: { soniox: 'sx-key', deepgram: '', gemini: '' },
+  });
+  assert.equal(res2.success, true);
+  assert.equal(capturedConfigs[1].language, 'en');
+  assert.equal(capturedConfigs[1].targetLanguage, 'ko');
+  await manager.stop();
+
+  // Conversation mode without an explicit language -> 'multi'.
+  await manager.start({
+    engine: 'deepgram',
+    mode: 'conversation',
+    keys: { soniox: '', deepgram: 'dg-key', gemini: 'gm-key' },
+  });
+  assert.equal(capturedConfigs[2].language, 'multi');
+  await manager.stop();
 });

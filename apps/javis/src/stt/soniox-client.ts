@@ -6,6 +6,7 @@ import type {
 } from './types.ts';
 import type { SttEngine } from '../types/app-state.ts';
 import { createSafeError, sanitizeMessage } from '../security/masking.ts';
+import { toExactPcmArrayBuffer } from './pcm-buffer.ts';
 
 export const SONIOX_WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 /** Current active Soniox real-time model (stt-rt-preview is no longer listed). */
@@ -137,11 +138,21 @@ export class SonioxSttClient implements SttStreamingClient {
       ws.addEventListener('open', () => {
         if (this._socket !== ws) return;
 
-        // Language config by mode:
+        // Language config by mode (or an explicit selected language):
         // - presentation: 'en' only
         // - conversation: 'en', 'ja', 'zh', 'ko' with translation target 'ko'
         const isPresentation = config.mode === 'presentation';
-        const languageHints = isPresentation
+        const explicitLanguage = config.language?.trim().toLowerCase();
+        const hintedLanguage =
+          explicitLanguage &&
+          explicitLanguage !== 'multi' &&
+          explicitLanguage !== 'auto' &&
+          explicitLanguage !== 'unknown'
+            ? explicitLanguage
+            : '';
+        const languageHints = hintedLanguage
+          ? [hintedLanguage]
+          : isPresentation
           ? ['en']
           : ['en', 'ja', 'zh', 'ko'];
 
@@ -219,13 +230,7 @@ export class SonioxSttClient implements SttStreamingClient {
     }
 
     try {
-      if (chunk instanceof Uint8Array) {
-        ws.send(chunk);
-      } else if (chunk instanceof ArrayBuffer) {
-        ws.send(chunk);
-      } else if (ArrayBuffer.isView(chunk)) {
-        ws.send(chunk.buffer);
-      }
+      ws.send(toExactPcmArrayBuffer(chunk));
     } catch {
       // Chunk drop on transient socket error
     }

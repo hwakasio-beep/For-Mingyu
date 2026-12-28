@@ -1,4 +1,5 @@
 import { createSafeError } from '../security/masking.ts';
+import { buildG2StartUpPage } from '../display/g2-glasses-bridge.ts';
 
 /**
  * Minimal interface to abstract @evenrealities/even_hub_sdk EvenAppBridge.
@@ -27,6 +28,13 @@ export interface G2MicrophoneBridgeOptions {
   bridgeResolver?: () => Promise<EvenAppAudioBridgeLike | null>;
   /** Sensitive keys to scrub from any error messages */
   sensitiveKeys?: readonly string[];
+  /**
+   * Idempotent startup-page hook owned by the glasses display adapter.
+   * When provided, the mic bridge awaits this instead of calling
+   * createStartUpPageContainer itself, so the one-shot startup page is
+   * created exactly once (with the 576x288 text container layout).
+   */
+  ensureStartupPage?: () => Promise<unknown>;
 }
 
 /**
@@ -41,12 +49,14 @@ export class G2MicrophoneBridge {
   private readonly _pcmListeners = new Set<PcmChunkCallback>();
   private readonly _errorListeners = new Set<AudioErrorCallback>();
   private readonly _sensitiveKeys: readonly string[];
+  private readonly _ensureStartupPage?: () => Promise<unknown>;
   private _lastGuideMessage: string | null = null;
 
   constructor(options: G2MicrophoneBridgeOptions = {}) {
     this._bridge = options.bridge ?? null;
     this._bridgeResolver = options.bridgeResolver;
     this._sensitiveKeys = options.sensitiveKeys ?? [];
+    this._ensureStartupPage = options.ensureStartupPage;
   }
 
   public get isActive(): boolean {
@@ -130,14 +140,17 @@ export class G2MicrophoneBridge {
 
     // Ensure startup page container is created before enabling audioControl
     // on physical G2 hardware (prevents audioControl returning false).
-    if (typeof bridge.createStartUpPageContainer === 'function') {
+    // The startup page is one-shot: when the glasses display adapter owns it,
+    // await its idempotent helper instead of creating a second, empty page.
+    if (this._ensureStartupPage) {
       try {
-        const sdk = await import('@evenrealities/even_hub_sdk').catch(() => null);
-        const container =
-          sdk && typeof sdk.CreateStartUpPageContainer === 'function'
-            ? new sdk.CreateStartUpPageContainer()
-            : {};
-        await bridge.createStartUpPageContainer(container);
+        await this._ensureStartupPage();
+      } catch {
+        // Best effort; audioControl below surfaces the hardware error if startup failed.
+      }
+    } else if (typeof bridge.createStartUpPageContainer === 'function') {
+      try {
+        await bridge.createStartUpPageContainer(buildG2StartUpPage(''));
       } catch {
         // Startup container creation is best-effort (e.g. may already be active)
       }

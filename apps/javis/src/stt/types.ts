@@ -28,6 +28,11 @@ export interface SttClientConfig {
   apiKey: string;
   mode: AppMode;
   targetLanguage?: string;
+  /**
+   * Optional source-language hint from the selected mode/language (ISO code
+   * such as 'en', 'ja', 'zh', 'ko', or 'multi' for conversation mode).
+   */
+  language?: string;
   endpointUrl?: string;
   connectTimeoutMs?: number;
   /** Optional translation hook placeholder for engines without native translation (e.g. Deepgram) */

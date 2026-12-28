@@ -24,11 +24,20 @@ import {
 } from '../core/knowledge-store.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
 import { updatePairRollingLines } from './rolling-lines.ts';
-import type { ConversationDisplayState, PresentationDisplayState } from '../types/display.ts';
+import type {
+  ConversationDisplayState,
+  DisplayViewModel,
+  PresentationDisplayState,
+} from '../types/display.ts';
 import { SttSessionManager } from '../stt/stt-session-manager.ts';
+import { G2MicrophoneBridge } from '../audio/g2-mic-bridge.ts';
+import { G2GlassesDisplay } from '../display/g2-glasses-bridge.ts';
 import { GeminiApiClient } from '../gemini/gemini-client.ts';
 import { ConversationQaManager } from '../core/conversation-qa-manager.ts';
 import { PresentationQaManager } from '../core/presentation-qa-manager.ts';
+
+/** Debounce for auto-saving API keys while typing/pasting (ms). */
+export const API_KEY_AUTOSAVE_DEBOUNCE_MS = 250;
 
 const SAMPLE_PRESENTATION_SCRIPT = `Good morning team and welcome to the JAVIS presentation.
 Today we introduce our minimal display teleprompter for Even G2 smart glasses.
@@ -44,6 +53,10 @@ export interface CompanionViewOptions {
   conversationQaManager?: ConversationQaManager;
   presentationQaManager?: PresentationQaManager;
   knowledgeStore?: KnowledgeStore;
+  /** Physical G2 glasses display adapter (injectable for tests). */
+  glassesDisplay?: G2GlassesDisplay;
+  /** Debounce for API key auto-save on input/paste (default 250ms). */
+  apiKeyAutoSaveDebounceMs?: number;
 }
 
 export interface CompanionViewHandle {
@@ -55,6 +68,8 @@ export interface CompanionViewHandle {
   getConversationQaManager?: () => ConversationQaManager;
   getPresentationQaManager?: () => PresentationQaManager;
   getKnowledgeStore?: () => KnowledgeStore;
+  getGlassesDisplay?: () => G2GlassesDisplay;
+  getScriptSession?: () => PresentationScriptSession;
 }
 
 export function mountCompanionView(
@@ -69,7 +84,23 @@ export function mountCompanionView(
 
   const scriptSession = new PresentationScriptSession(SAMPLE_PRESENTATION_SCRIPT);
   const apiKeys = loadApiKeys();
-  const sessionManager = options?.sessionManager ?? new SttSessionManager();
+
+  // Physical G2 lens renderer. It owns the one-shot createStartUpPageContainer
+  // and pushes every rendered frame through textContainerUpgrade.
+  const glassesDisplay = options?.glassesDisplay ?? new G2GlassesDisplay();
+
+  // When we create the default session manager, share the glasses display's
+  // idempotent startup-page helper with the mic bridge so createStartUpPageContainer
+  // runs exactly once before audioControl(true).
+  let sessionManager: SttSessionManager;
+  if (options?.sessionManager) {
+    sessionManager = options.sessionManager;
+  } else {
+    const micBridge = new G2MicrophoneBridge({
+      ensureStartupPage: () => glassesDisplay.ensureStartupPage(),
+    });
+    sessionManager = new SttSessionManager({ micBridge });
+  }
 
   const geminiClient =
     options?.geminiClient ??
@@ -126,8 +157,12 @@ export function mountCompanionView(
       if (currentMode !== 'presentation') return;
 
       if (payload.command === 'next') {
-        presentationQaManager.handleRemoteCommand('next');
-        scriptSession.nextPage();
+        // If the Q&A overlay is showing, `next` only dismisses it and returns
+        // to the exact same script page; the script advances on the next tap.
+        const dismissedOverlay = presentationQaManager.handleRemoteCommand('next');
+        if (!dismissedOverlay) {
+          scriptSession.nextPage();
+        }
       } else if (payload.command === 'prev') {
         scriptSession.prevPage();
       } else if (payload.command === 'stop') {
@@ -140,6 +175,23 @@ export function mountCompanionView(
 
   // Attach global keyboard and wheel listeners for Page Pro Max
   remoteController.attachDomListeners();
+
+  // If the Even App host signals bridge readiness after mount, create the
+  // startup page with the current frame right away (no-op in plain browsers).
+  let unsubscribeBridgeReady: (() => void) | null = null;
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onBridgeReady = (): void => {
+      void glassesDisplay.ensureStartupPage();
+    };
+    window.addEventListener('evenAppBridgeReady', onBridgeReady);
+    unsubscribeBridgeReady = () => {
+      try {
+        window.removeEventListener('evenAppBridgeReady', onBridgeReady);
+      } catch {
+        // Ignore listener cleanup failures
+      }
+    };
+  }
 
   // Setup STT Session Manager Callbacks
   sessionManager.setCallbacks({
@@ -831,15 +883,16 @@ export function mountCompanionView(
       btnStartRealtime.style.boxShadow = '0 4px 20px rgba(185, 245, 176, 0.22)';
     }
 
-    // Render G2 Display Preview
+    // Render G2 Display Preview + push the same frame to the physical G2 lens
     const connectionStatus = isRunningRealtime ? sessionManager.status : 'disconnected';
+    let viewModel: DisplayViewModel;
     if (isPresentation) {
       const displayState: PresentationDisplayState = {
         ...scriptSession.getDisplayState(connectionStatus),
         qaOverlay: presentationQaManager.overlay,
       };
-      const vm = renderDisplay(displayState);
-      previewMount.innerHTML = renderG2DisplayHtml(vm);
+      viewModel = renderDisplay(displayState);
+      previewMount.innerHTML = renderG2DisplayHtml(viewModel);
       previewPageIndicator.textContent = `P. ${scriptSession.getCurrentPageIndex() + 1} / ${scriptSession.getTotalPages()}`;
     } else {
       const convState: ConversationDisplayState = {
@@ -847,10 +900,11 @@ export function mountCompanionView(
         answerSlots: conversationQaManager.answerSlots,
         connectionStatus,
       };
-      const vm = renderDisplay(convState);
-      previewMount.innerHTML = renderG2DisplayHtml(vm);
+      viewModel = renderDisplay(convState);
+      previewMount.innerHTML = renderG2DisplayHtml(viewModel);
       previewPageIndicator.textContent = `2+2 SLOTS`;
     }
+    glassesDisplay.update(viewModel);
   }
 
   // Event Listeners
@@ -1164,6 +1218,8 @@ export function mountCompanionView(
     btnSttDeepgram.style.border = '1px solid #30373f';
     btnSttDeepgram.style.background = '#171a1d';
     btnSttDeepgram.style.color = '#929ca6';
+    // Refresh the start/stop button label immediately (SONIOX / DEEPGRAM).
+    render();
   });
 
   btnSttDeepgram.addEventListener('click', () => {
@@ -1177,19 +1233,59 @@ export function mountCompanionView(
     btnSttSoniox.style.border = '1px solid #30373f';
     btnSttSoniox.style.background = '#171a1d';
     btnSttSoniox.style.color = '#929ca6';
+    // Refresh the start/stop button label immediately (SONIOX / DEEPGRAM).
+    render();
   });
 
-  // Local Storage API Key saving
-  keySonioxInput.addEventListener('change', () => {
-    saveApiKeys({ soniox: keySonioxInput.value });
-  });
-  keyDeepgramInput.addEventListener('change', () => {
-    saveApiKeys({ deepgram: keyDeepgramInput.value });
-  });
-  keyGeminiInput.addEventListener('change', () => {
-    const val = keyGeminiInput.value.trim();
-    saveApiKeys({ gemini: val });
-    geminiClient.setApiKey(val);
+  // Local Storage API Key auto-save (input debounce + paste + change)
+  const apiKeyAutoSaveDebounceMs = Math.max(
+    0,
+    options?.apiKeyAutoSaveDebounceMs ?? API_KEY_AUTOSAVE_DEBOUNCE_MS
+  );
+
+  function bindApiKeyAutoSave(
+    input: HTMLInputElement,
+    field: 'soniox' | 'deepgram' | 'gemini',
+    onSaved?: (value: string) => void
+  ): void {
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const persist = (): void => {
+      const value = input.value.trim();
+      saveApiKeys({ [field]: value });
+      onSaved?.(value);
+    };
+
+    const schedule = (delayMs: number): void => {
+      if (saveTimer !== null) {
+        clearTimeout(saveTimer);
+      }
+      saveTimer = setTimeout(() => {
+        saveTimer = null;
+        persist();
+      }, delayMs);
+    };
+
+    // Typing / pasting saves automatically so a pasted key is never lost even
+    // if the user forgets to blur/tap Save. The input stays type="password".
+    input.addEventListener('input', () => schedule(apiKeyAutoSaveDebounceMs));
+    input.addEventListener('paste', () => {
+      // The pasted text lands in the field just after the paste event.
+      schedule(20);
+    });
+    input.addEventListener('change', () => {
+      if (saveTimer !== null) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      persist();
+    });
+  }
+
+  bindApiKeyAutoSave(keySonioxInput, 'soniox');
+  bindApiKeyAutoSave(keyDeepgramInput, 'deepgram');
+  bindApiKeyAutoSave(keyGeminiInput, 'gemini', (value) => {
+    geminiClient.setApiKey(value);
   });
 
   // Initial render
@@ -1199,6 +1295,8 @@ export function mountCompanionView(
 
   return {
     dispose: () => {
+      unsubscribeBridgeReady?.();
+      glassesDisplay.dispose();
       remoteController.destroy();
       sessionManager.destroy();
       conversationQaManager.destroy();
@@ -1211,5 +1309,7 @@ export function mountCompanionView(
     getConversationQaManager: () => conversationQaManager,
     getPresentationQaManager: () => presentationQaManager,
     getKnowledgeStore: () => knowledgeStore,
+    getGlassesDisplay: () => glassesDisplay,
+    getScriptSession: () => scriptSession,
   };
 }

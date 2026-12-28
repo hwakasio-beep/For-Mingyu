@@ -102,6 +102,28 @@ export {
   type PcmChunkCallback,
 } from './audio/g2-mic-bridge.ts';
 
+// Glasses Display Bridge
+export {
+  G2GlassesDisplay,
+  G2_GLASSES_CONTAINER_ID,
+  G2_GLASSES_CONTAINER_NAME,
+  G2_GLASSES_DEFAULT_MIN_INTERVAL_MS,
+  G2_GLASSES_HEIGHT,
+  G2_GLASSES_MAX_LINES,
+  G2_GLASSES_WIDTH,
+  buildG2StartUpPage,
+  buildG2TextUpgrade,
+  formatGlassesFrame,
+  type EvenAppGlassesBridgeLike,
+  type G2GlassesDisplayOptions,
+  type G2StartUpPagePayload,
+  type G2TextContainerPayload,
+  type G2TextUpgradePayload,
+} from './display/g2-glasses-bridge.ts';
+
+// PCM chunk helper
+export { toExactPcmArrayBuffer, type PcmChunk } from './stt/pcm-buffer.ts';
+
 // STT & Session
 export {
   AUDIO_PCM_CONFIG,
@@ -126,6 +148,7 @@ export {
 export {
   DEEPGRAM_WS_BASE_URL,
   DeepgramSttClient,
+  resolveDeepgramLanguage,
   type DeepgramAlternative,
   type DeepgramChannel,
   type DeepgramClientOptions,
@@ -179,10 +202,13 @@ export {
 export {
   GeminiApiClient,
   GEMINI_API_BASE_URL,
+  GEMINI_MALFORMED_RESPONSE_MESSAGE,
+  GEMINI_MAX_OUTPUT_TOKENS,
   DEFAULT_GEMINI_MODEL,
   DEFAULT_REQUEST_TIMEOUT_MS,
   PRESENTATION_OFF_SCRIPT_FALLBACK,
   buildKnowledgeContextBlock,
+  buildThinkingConfig,
   type ConversationSuggestionResponse,
   type GeminiClientOptions,
   type PresentationQaResponse,
@@ -201,11 +227,17 @@ export {
 } from './core/presentation-qa-manager.ts';
 
 import {
+  API_KEY_AUTOSAVE_DEBOUNCE_MS,
   mountCompanionView,
   type CompanionViewHandle,
   type CompanionViewOptions,
 } from './ui/companion-view.ts';
-export { mountCompanionView, type CompanionViewHandle, type CompanionViewOptions };
+export {
+  API_KEY_AUTOSAVE_DEBOUNCE_MS,
+  mountCompanionView,
+  type CompanionViewHandle,
+  type CompanionViewOptions,
+};
 
 // Auto-mount in browser if #app is present
 if (typeof document !== 'undefined') {
