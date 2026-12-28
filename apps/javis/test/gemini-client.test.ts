@@ -402,3 +402,146 @@ test('GeminiApiClient: error messages scrub the API key', async () => {
     }
   );
 });
+
+test('GeminiApiClient: injects knowledge context block into conversation prompts (en/ja/zh)', async () => {
+  const capturedBodies: Array<{ prompt: string; system: string }> = [];
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [{ text: JSON.stringify({ line1: '네.', line2: '아니요.' }) }],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    capturedBodies.push({
+      prompt: body.contents[0].parts[0].text,
+      system: body.systemInstruction?.parts?.[0]?.text ?? '',
+    });
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  const knowledge = '=== budget.md ===\nThe 2027 budget for the Cheongju plant is 4.2 billion won.';
+
+  await client.generateConversationSuggestions('What is the plant budget?', 'en', [], knowledge);
+  await client.generateConversationSuggestions('予算は？', 'ja', [], knowledge);
+  await client.generateConversationSuggestions('预算是多少？', 'zh', [], knowledge);
+
+  assert.equal(capturedBodies.length, 3);
+  for (const { prompt, system } of capturedBodies) {
+    assert.ok(prompt.includes('Reference work knowledge (use when relevant to answer accurately):'));
+    assert.ok(prompt.includes('=== budget.md ==='));
+    assert.ok(prompt.includes('4.2 billion won'));
+    assert.ok(
+      prompt.indexOf('Reference work knowledge') < prompt.indexOf('The partner asked in')
+    );
+    // Existing system instructions stay intact.
+    assert.ok(system.length > 0);
+  }
+  assert.ok(capturedBodies[0].prompt.includes('The partner asked in English: "What is the plant budget?"'));
+  assert.ok(capturedBodies[1].prompt.includes('The partner asked in Japanese: "予算は？"'));
+  assert.ok(capturedBodies[2].prompt.includes('The partner asked in Chinese: "预算是多少？"'));
+});
+
+test('GeminiApiClient: injects knowledge context block into presentation prompt and allows grounded answers from it', async () => {
+  let capturedPrompt = '';
+  let capturedSystem = '';
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                koreanMeaning: '예산은 얼마인가요?',
+                isGrounded: true,
+                recommendedAnswer: 'The Cheongju plant budget is 4.2 billion won.',
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    capturedPrompt = body.contents[0].parts[0].text;
+    capturedSystem = body.systemInstruction?.parts?.[0]?.text ?? '';
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  client.preloadPresentationScript('Welcome to our JAVIS demo.');
+  const knowledge = '=== budget.md ===\nThe 2027 budget for the Cheongju plant is 4.2 billion won.';
+
+  const result = await client.generatePresentationAnswer('What is the plant budget?', undefined, knowledge);
+
+  assert.equal(result.isGrounded, true);
+  assert.equal(result.recommendedAnswer, 'The Cheongju plant budget is 4.2 billion won.');
+  assert.ok(capturedPrompt.includes('PRESENTATION SCRIPT:'));
+  assert.ok(capturedPrompt.includes('Welcome to our JAVIS demo.'));
+  assert.ok(capturedPrompt.includes('Reference work knowledge (use when relevant to answer accurately):'));
+  assert.ok(capturedPrompt.includes('4.2 billion won'));
+  assert.ok(
+    capturedPrompt.indexOf('Reference work knowledge') < capturedPrompt.indexOf('AUDIENCE QUESTION:')
+  );
+  assert.ok(capturedSystem.includes('reference work knowledge'));
+});
+
+test('GeminiApiClient: omits knowledge block and keeps script-only grounding when knowledgeContext is absent (backward compatible)', async () => {
+  let capturedPrompt = '';
+  let capturedSystem = '';
+  const mockResponse = {
+    candidates: [
+      {
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                koreanMeaning: '질문',
+                isGrounded: false,
+                recommendedAnswer: 'Should be ignored',
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body));
+    capturedPrompt = body.contents[0].parts[0].text;
+    capturedSystem = body.systemInstruction?.parts?.[0]?.text ?? '';
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  client.preloadPresentationScript('Script only facts.');
+
+  const result = await client.generatePresentationAnswer('Anything else?');
+
+  assert.equal(result.isGrounded, false);
+  assert.equal(result.recommendedAnswer, PRESENTATION_OFF_SCRIPT_FALLBACK);
+  assert.equal(capturedPrompt.includes('Reference work knowledge'), false);
+  assert.ok(capturedSystem.includes('provided presentation script.'));
+  assert.equal(capturedSystem.includes('reference work knowledge'), false);
+});
+

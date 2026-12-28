@@ -1,4 +1,5 @@
 import { isQuestion } from './question-detector.ts';
+import { resolveKnowledgeContext, type KnowledgeContextProvider } from './knowledge-store.ts';
 import type { GeminiApiClient, PresentationQaResponse } from '../gemini/gemini-client.ts';
 import type { PresentationQaOverlayState } from '../types/display.ts';
 import type { RemoteCommand } from '../types/remote.ts';
@@ -11,6 +12,8 @@ export interface PresentationQaManagerOptions {
   onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
   setTimeoutFn?: (cb: () => void, ms: number) => unknown;
   clearTimeoutFn?: (timer: unknown) => void;
+  /** Optional in-memory Work Knowledge store (shared with Conversation Mode). */
+  knowledgeStore?: KnowledgeContextProvider;
 }
 
 export class PresentationQaManager {
@@ -19,6 +22,7 @@ export class PresentationQaManager {
   private readonly _onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
   private readonly _setTimeoutFn: (cb: () => void, ms: number) => unknown;
   private readonly _clearTimeoutFn: (timer: unknown) => void;
+  private readonly _knowledgeStore?: KnowledgeContextProvider;
 
   private _overlay: PresentationQaOverlayState | null = null;
   private _autoHideTimer: unknown = null;
@@ -30,6 +34,7 @@ export class PresentationQaManager {
     this._onOverlayChange = options.onOverlayChange;
     this._setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this._clearTimeoutFn = options.clearTimeoutFn ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
+    this._knowledgeStore = options.knowledgeStore;
   }
 
   public get overlay(): PresentationQaOverlayState | null {
@@ -97,8 +102,9 @@ export class PresentationQaManager {
     const requestId = ++this._activeRequestId;
 
     try {
+      const knowledgeContext = resolveKnowledgeContext(this._knowledgeStore, text);
       const response: PresentationQaResponse =
-        await this._geminiClient.generatePresentationAnswer(text);
+        await this._geminiClient.generatePresentationAnswer(text, undefined, knowledgeContext);
 
       if (this._activeRequestId !== requestId) {
         return;

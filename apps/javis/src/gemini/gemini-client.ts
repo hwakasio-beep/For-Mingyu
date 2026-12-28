@@ -52,6 +52,18 @@ function buildRecentContextBlock(recentTurns?: ConversationContextTurn[]): strin
   return `Recent conversation context (oldest to newest):\n${lines.join('\n')}\n\n`;
 }
 
+/**
+ * Builds the compact reference work-knowledge prompt block.
+ * Returns an empty string when no knowledge context is provided (backwards compatible).
+ */
+export function buildKnowledgeContextBlock(knowledgeContext?: string): string {
+  const trimmed = knowledgeContext?.trim();
+  if (!trimmed) {
+    return '';
+  }
+  return `Reference work knowledge (use when relevant to answer accurately):\n${trimmed}\n\n`;
+}
+
 interface GeminiContentResponse {
   candidates?: Array<{
     content?: {
@@ -205,15 +217,17 @@ export class GeminiApiClient {
   public async generateConversationSuggestions(
     question: string,
     language: SupportedQuestionLanguage = 'en',
-    recentTurns?: ConversationContextTurn[]
+    recentTurns?: ConversationContextTurn[],
+    knowledgeContext?: string
   ): Promise<[string, string]> {
     const trimmedQuestion = question.trim();
     if (!trimmedQuestion) {
       return ['', ''];
     }
 
-    // Compact context block shared by the en / ja / zh prompts (empty when no history).
+    // Compact context blocks shared by the en / ja / zh prompts (empty when absent).
     const contextBlock = buildRecentContextBlock(recentTurns);
+    const knowledgeBlock = buildKnowledgeContextBlock(knowledgeContext);
 
     const schema = {
       type: 'OBJECT',
@@ -235,6 +249,7 @@ export class GeminiApiClient {
 
       prompt =
         contextBlock +
+        knowledgeBlock +
         `The partner asked in Japanese: "${trimmedQuestion}"\n` +
         'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
         'line1: Positive response (e.g., 하잇, 다이죠부데스 or 료카이데스)\n' +
@@ -247,6 +262,7 @@ export class GeminiApiClient {
 
       prompt =
         contextBlock +
+        knowledgeBlock +
         `The partner asked in Chinese: "${trimmedQuestion}"\n` +
         'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
         'line1: Positive response (e.g., 하오더, 메이원티 or 쉐이, 커이)\n' +
@@ -260,6 +276,7 @@ export class GeminiApiClient {
 
       prompt =
         contextBlock +
+        knowledgeBlock +
         `The partner asked in English: "${trimmedQuestion}"\n` +
         'Generate exactly 2 short English responses:\n' +
         'line1: Direct affirmative answer\n' +
@@ -295,10 +312,13 @@ export class GeminiApiClient {
    */
   public async generatePresentationAnswer(
     question: string,
-    scriptOverride?: string
+    scriptOverride?: string,
+    knowledgeContext?: string
   ): Promise<PresentationQaResponse> {
     const trimmedQuestion = question.trim();
     const script = (scriptOverride !== undefined ? scriptOverride : this._preloadedScript).trim();
+    const knowledgeBlock = buildKnowledgeContextBlock(knowledgeContext);
+    const hasKnowledge = knowledgeBlock.length > 0;
 
     if (!trimmedQuestion) {
       return {
@@ -318,8 +338,9 @@ export class GeminiApiClient {
         },
         isGrounded: {
           type: 'BOOLEAN',
-          description:
-            'True ONLY if the answer is directly and explicitly supported by facts in the provided presentation script. False if not mentioned or beyond the script.',
+          description: hasKnowledge
+            ? 'True ONLY if the answer is directly and explicitly supported by facts in the provided presentation script or reference work knowledge. False if not mentioned or beyond both.'
+            : 'True ONLY if the answer is directly and explicitly supported by facts in the provided presentation script. False if not mentioned or beyond the script.',
         },
         recommendedAnswer: {
           type: 'STRING',
@@ -330,17 +351,25 @@ export class GeminiApiClient {
       required: ['koreanMeaning', 'isGrounded', 'recommendedAnswer'],
     };
 
-    const systemInstruction =
-      'You are a presentation Q&A assistant for Even G2 smart glasses. ' +
-      'You MUST strictly base your answer on the provided presentation script. ' +
-      'CRITICAL: If the question asks for information not explicitly stated in the script, ' +
-      'set isGrounded to false and recommendedAnswer to "Good question — let me follow up after the talk." ' +
-      'Never invent, guess, or extrapolate facts outside the script.';
+    const systemInstruction = hasKnowledge
+      ? 'You are a presentation Q&A assistant for Even G2 smart glasses. ' +
+        'You MUST strictly base your answer on the provided presentation script and reference work knowledge. ' +
+        'CRITICAL: If the question asks for information not explicitly stated in the script or reference work knowledge, ' +
+        'set isGrounded to false and recommendedAnswer to "Good question — let me follow up after the talk." ' +
+        'Never invent, guess, or extrapolate facts outside the script and reference work knowledge.'
+      : 'You are a presentation Q&A assistant for Even G2 smart glasses. ' +
+        'You MUST strictly base your answer on the provided presentation script. ' +
+        'CRITICAL: If the question asks for information not explicitly stated in the script, ' +
+        'set isGrounded to false and recommendedAnswer to "Good question — let me follow up after the talk." ' +
+        'Never invent, guess, or extrapolate facts outside the script.';
 
     const prompt =
       `PRESENTATION SCRIPT:\n${script || '(No script provided)'}\n\n` +
+      knowledgeBlock +
       `AUDIENCE QUESTION:\n"${trimmedQuestion}"\n\n` +
-      'Evaluate whether the question can be answered using only facts from the script. ' +
+      (hasKnowledge
+        ? 'Evaluate whether the question can be answered using only facts from the script or reference work knowledge. '
+        : 'Evaluate whether the question can be answered using only facts from the script. ') +
       'Provide koreanMeaning (full Korean translation of the question, up to 2 lines, max 38 Hangul chars) and recommendedAnswer (concise English answer to speak aloud, up to 2 lines, max 68 chars). ' +
       'Both are shown on a full-screen 4-line G2 display: Q. on lines 0-1 and A. on lines 2-3, so keep them complete but concise.';
 

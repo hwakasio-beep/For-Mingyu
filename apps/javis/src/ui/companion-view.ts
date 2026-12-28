@@ -16,6 +16,12 @@ import {
   formatLoadedScriptStatus,
   processScriptFile,
 } from '../core/script-loader.ts';
+import {
+  KNOWLEDGE_FILE_ACCEPT,
+  KnowledgeStore,
+  formatCharCount,
+  formatKnowledgeLoadedStatus,
+} from '../core/knowledge-store.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
 import { updatePairRollingLines } from './rolling-lines.ts';
 import type { ConversationDisplayState, PresentationDisplayState } from '../types/display.ts';
@@ -37,6 +43,7 @@ export interface CompanionViewOptions {
   geminiClient?: GeminiApiClient;
   conversationQaManager?: ConversationQaManager;
   presentationQaManager?: PresentationQaManager;
+  knowledgeStore?: KnowledgeStore;
 }
 
 export interface CompanionViewHandle {
@@ -47,6 +54,7 @@ export interface CompanionViewHandle {
   getGeminiClient?: () => GeminiApiClient;
   getConversationQaManager?: () => ConversationQaManager;
   getPresentationQaManager?: () => PresentationQaManager;
+  getKnowledgeStore?: () => KnowledgeStore;
 }
 
 export function mountCompanionView(
@@ -75,6 +83,10 @@ export function mountCompanionView(
   // Phone companion scrollable conversation history: in-memory only (never persisted).
   const conversationTurns: Array<{ original: string; translation?: string }> = [];
 
+  // Shared Work Knowledge store: in-memory only (no localStorage persistence).
+  // Loaded once here and used by BOTH Presentation Mode and Conversation Mode.
+  const knowledgeStore = options?.knowledgeStore ?? new KnowledgeStore();
+
   // In-memory conversation state for layout modeling
   const conversationState: ConversationDisplayState = {
     mode: 'conversation',
@@ -90,6 +102,7 @@ export function mountCompanionView(
     options?.conversationQaManager ??
     new ConversationQaManager({
       geminiClient,
+      knowledgeStore,
       onAnswerSlotsChange: (slots) => {
         conversationState.answerSlots = slots;
         render();
@@ -100,6 +113,7 @@ export function mountCompanionView(
     options?.presentationQaManager ??
     new PresentationQaManager({
       geminiClient,
+      knowledgeStore,
       onOverlayChange: () => {
         render();
       },
@@ -252,6 +266,63 @@ export function mountCompanionView(
           대화 모드 (Conversation)
         </button>
       </div>
+
+      <!-- Shared Work Knowledge (.txt / .md) — visible in BOTH Presentation and Conversation modes -->
+      <section id="knowledgePanel" style="
+        background: #171a1d;
+        border: 1px solid #2a2f35;
+        border-radius: 16px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      ">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <div style="font-size:13px;font-weight:600;color:#e6eaee;">📚 업무 지식 (.txt / .md)</div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <button id="btnLoadKnowledgeFiles" type="button" style="
+              padding: 6px 10px;
+              border-radius: 8px;
+              border: 1px solid #30373f;
+              background: #101316;
+              color: #b9f5b0;
+              font-size: 12px;
+              font-weight: 600;
+              line-height: 1.2;
+              cursor: pointer;
+              white-space: nowrap;
+            ">
+              📄 파일 불러오기 (여러 개)
+            </button>
+            <button id="btnClearKnowledgeFiles" type="button" style="
+              padding: 6px 10px;
+              border-radius: 8px;
+              border: 1px solid #30373f;
+              background: #101316;
+              color: #929ca6;
+              font-size: 12px;
+              font-weight: 600;
+              line-height: 1.2;
+              cursor: pointer;
+              white-space: nowrap;
+            ">
+              전체 지우기
+            </button>
+            <input id="knowledgeFileInput" type="file" accept="${KNOWLEDGE_FILE_ACCEPT}" multiple style="display:none;" />
+          </div>
+        </div>
+        <div id="knowledgeFileStatus" role="status" aria-live="polite" style="
+          display: none;
+          font-size: 12px;
+          line-height: 1.3;
+          color: #b9f5b0;
+          word-break: break-word;
+        "></div>
+        <div id="knowledgeFileList" style="display:flex;flex-direction:column;gap:4px;"></div>
+        <div style="font-size:11px;color:#6f7a84;line-height:1.4;">
+          ※ 안경엔 안 보이고, 발표·대화 Q&A 답변 근거로만 활용 (메모리 보관)
+        </div>
+      </section>
 
       <!-- Guidance Notice Banner -->
       <div id="companionGuidanceStatus" role="status" aria-live="polite" style="
@@ -613,6 +684,11 @@ export function mountCompanionView(
   const conversationInfoPanel = container.querySelector('#conversationInfoPanel') as HTMLElement;
   const conversationLogList = container.querySelector('#conversationLogList') as HTMLElement;
   const btnClearConversationLog = container.querySelector('#btnClearConversationLog') as HTMLButtonElement;
+  const knowledgeFileList = container.querySelector('#knowledgeFileList') as HTMLElement;
+  const knowledgeFileStatus = container.querySelector('#knowledgeFileStatus') as HTMLElement;
+  const btnLoadKnowledgeFiles = container.querySelector('#btnLoadKnowledgeFiles') as HTMLButtonElement;
+  const btnClearKnowledgeFiles = container.querySelector('#btnClearKnowledgeFiles') as HTMLButtonElement;
+  const knowledgeFileInput = container.querySelector('#knowledgeFileInput') as HTMLInputElement;
   const btnEyesFreePrev = container.querySelector('#btnEyesFreePrev') as HTMLButtonElement;
   const btnEyesFreeNext = container.querySelector('#btnEyesFreeNext') as HTMLButtonElement;
   const btnEyesFreeStop = container.querySelector('#btnEyesFreeStop') as HTMLButtonElement;
@@ -672,6 +748,49 @@ export function mountCompanionView(
   function clearConversationLog(): void {
     conversationTurns.length = 0;
     renderConversationLog();
+  }
+
+  // Shared Work Knowledge UI (.txt / .md multi-file, in-memory only)
+  function showKnowledgeStatus(message: string, isError: boolean): void {
+    knowledgeFileStatus.textContent = message;
+    knowledgeFileStatus.style.display = 'block';
+    knowledgeFileStatus.style.color = isError ? '#fca5a5' : '#b9f5b0';
+  }
+
+  function renderKnowledgeList(): void {
+    const files = knowledgeStore.listFiles();
+    if (files.length === 0) {
+      knowledgeFileList.innerHTML =
+        '<div style="font-size:12px;color:#6f7a84;padding:4px 2px;">불러온 업무 지식 파일이 없습니다.</div>';
+      return;
+    }
+    knowledgeFileList.innerHTML = files
+      .map(
+        (file) =>
+          `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;background:#101316;border:1px solid #262b31;border-radius:8px;padding:6px 10px;">` +
+          `<span style="font-size:12px;color:#e6eaee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(file.name)}</span>` +
+          `<span style="display:flex;align-items:center;gap:8px;flex-shrink:0;">` +
+          `<span style="font-size:11px;color:#929ca6;">${formatCharCount(file.charCount)}자</span>` +
+          `<button type="button" data-knowledge-remove="${escapeHtml(file.name)}" aria-label="${escapeHtml(file.name)} 제거" style="padding:2px 8px;border-radius:6px;border:1px solid #3a2525;background:#201313;color:#fca5a5;font-size:12px;font-weight:700;line-height:1.2;cursor:pointer;">×</button>` +
+          `</span></div>`
+      )
+      .join('');
+  }
+
+  function findKnowledgeRemoveName(event: Event): string | null {
+    const target = (event as unknown as {
+      target?: {
+        dataset?: { knowledgeRemove?: string };
+        closest?: (selector: string) => { dataset?: { knowledgeRemove?: string } } | null;
+      } | null;
+    })?.target;
+    if (!target) return null;
+    if (target.dataset?.knowledgeRemove) return target.dataset.knowledgeRemove;
+    if (typeof target.closest === 'function') {
+      const button = target.closest('[data-knowledge-remove]');
+      if (button?.dataset?.knowledgeRemove) return button.dataset.knowledgeRemove;
+    }
+    return null;
   }
 
   function render(): void {
@@ -909,6 +1028,104 @@ export function mountCompanionView(
     void handleScriptFile(file);
   });
 
+  // Shared Work Knowledge multi-file loader (.txt / .md / text/plain)
+  let knowledgeLoadToken = 0;
+
+  async function handleKnowledgeFiles(files: File[]): Promise<void> {
+    const loadToken = ++knowledgeLoadToken;
+    let addedCount = 0;
+    const errors: string[] = [];
+
+    try {
+      for (const file of files) {
+        const meta = { name: file.name, type: file.type, size: file.size };
+        // Validate type/size before reading so oversized/unsupported files never enter memory.
+        const metaError = checkScriptFileMeta(meta);
+        if (metaError) {
+          errors.push(`${file.name}: ${metaError.message}`);
+          continue;
+        }
+
+        let rawText: string;
+        try {
+          rawText = await file.text();
+        } catch {
+          errors.push(`${file.name}: 파일을 읽지 못했습니다`);
+          continue;
+        }
+
+        if (loadToken !== knowledgeLoadToken) {
+          return;
+        }
+
+        const result = knowledgeStore.addFile(file.name, file.size, file.type, rawText);
+        if (!result.ok) {
+          errors.push(`${file.name}: ${result.error ?? '파일을 불러오지 못했습니다'}`);
+          continue;
+        }
+        addedCount++;
+      }
+
+      if (loadToken !== knowledgeLoadToken) {
+        return;
+      }
+
+      renderKnowledgeList();
+      const totalFiles = knowledgeStore.listFiles().length;
+      const totalChars = knowledgeStore.totalChars();
+
+      if (addedCount > 0) {
+        const summary = formatKnowledgeLoadedStatus(addedCount, totalFiles, totalChars);
+        showKnowledgeStatus(
+          errors.length > 0 ? `${summary} · 제외 ${errors.length}건 (${errors[0]})` : summary,
+          false
+        );
+      } else if (errors.length > 0) {
+        showKnowledgeStatus(
+          errors.length > 1 ? `${errors[0]} 외 ${errors.length - 1}건` : errors[0],
+          true
+        );
+      }
+    } finally {
+      // Clear so picking the same files again triggers `change`.
+      if (loadToken === knowledgeLoadToken) {
+        knowledgeFileInput.value = '';
+      }
+    }
+  }
+
+  btnLoadKnowledgeFiles.addEventListener('click', () => {
+    knowledgeFileInput.click();
+  });
+
+  knowledgeFileInput.addEventListener('change', () => {
+    const selected = knowledgeFileInput.files ? Array.from(knowledgeFileInput.files) : [];
+    if (selected.length === 0) {
+      knowledgeFileInput.value = '';
+      return;
+    }
+    void handleKnowledgeFiles(selected);
+  });
+
+  btnClearKnowledgeFiles.addEventListener('click', () => {
+    knowledgeStore.clear();
+    renderKnowledgeList();
+    showKnowledgeStatus(`전체 지움 (총 0개 · 0자)`, false);
+  });
+
+  knowledgeFileList.addEventListener('click', (event: Event) => {
+    const removeName = findKnowledgeRemoveName(event);
+    if (!removeName) return;
+    if (!knowledgeStore.removeFile(removeName)) return;
+    renderKnowledgeList();
+    const totalFiles = knowledgeStore.listFiles().length;
+    const totalChars = knowledgeStore.totalChars();
+    showKnowledgeStatus(
+      `삭제: ${removeName} (총 ${totalFiles}개 · ${formatCharCount(totalChars)}자)`,
+      false
+    );
+  });
+
   // Sensitivity Presets
   function setSensitivity(ms: RemoteSensitivityMs): void {
     currentSensitivity = ms;
@@ -977,6 +1194,7 @@ export function mountCompanionView(
 
   // Initial render
   renderConversationLog();
+  renderKnowledgeList();
   render();
 
   return {
@@ -992,5 +1210,6 @@ export function mountCompanionView(
     getGeminiClient: () => geminiClient,
     getConversationQaManager: () => conversationQaManager,
     getPresentationQaManager: () => presentationQaManager,
+    getKnowledgeStore: () => knowledgeStore,
   };
 }

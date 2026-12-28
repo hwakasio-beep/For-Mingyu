@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ConversationQaManager } from '../src/core/conversation-qa-manager.ts';
+import { KnowledgeStore } from '../src/core/knowledge-store.ts';
 import { GeminiApiClient } from '../src/gemini/gemini-client.ts';
 
 class FakeTimer {
@@ -368,4 +369,55 @@ test('ConversationQaManager: arriving suggestion clears an earlier statement 5s 
   // Past the original 5s deadline the fresh reply is still visible.
   fakeTimer.advanceTime(2000);
   assert.deepEqual(manager.answerSlots, ['Second A', 'Second B']);
+});
+
+test('ConversationQaManager: passes query-matched knowledge snippet to Gemini as the 4th argument', async () => {
+  const calls: Array<{ q: string; knowledge?: string }> = [];
+  const mockGemini = {
+    generateConversationSuggestions: async (
+      q: string,
+      _lang?: string,
+      _recent?: unknown,
+      knowledge?: string
+    ) => {
+      calls.push({ q, knowledge });
+      return ['Yes.', 'Let me check.'] as [string, string];
+    },
+  } as unknown as GeminiApiClient;
+
+  const store = new KnowledgeStore();
+  const content = 'The 2027 budget for the Cheongju plant is 4.2 billion won.';
+  store.addFile('budget.txt', content.length, 'text/plain', content);
+
+  const manager = new ConversationQaManager({ geminiClient: mockGemini, knowledgeStore: store });
+  await manager.handleTranscript({
+    text: 'What is the Cheongju plant budget?',
+    isFinal: true,
+    language: 'en',
+  });
+
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].knowledge?.includes('=== budget.txt ==='));
+  assert.ok(calls[0].knowledge?.includes('4.2 billion won'));
+
+  // Empty store -> no knowledge argument is passed.
+  const emptyManager = new ConversationQaManager({
+    geminiClient: mockGemini,
+    knowledgeStore: new KnowledgeStore(),
+  });
+  await emptyManager.handleTranscript({
+    text: 'Any question?',
+    isFinal: true,
+    language: 'en',
+  });
+  assert.equal(calls[1].knowledge, undefined);
+
+  // No knowledgeStore -> backward compatible (undefined).
+  const legacyManager = new ConversationQaManager({ geminiClient: mockGemini });
+  await legacyManager.handleTranscript({
+    text: 'Another question?',
+    isFinal: true,
+    language: 'en',
+  });
+  assert.equal(calls[2].knowledge, undefined);
 });

@@ -1,4 +1,5 @@
 import { isQuestion, detectLanguage, type SupportedQuestionLanguage } from './question-detector.ts';
+import { resolveKnowledgeContext, type KnowledgeContextProvider } from './knowledge-store.ts';
 import type { GeminiApiClient, ConversationContextTurn } from '../gemini/gemini-client.ts';
 
 export const CONVERSATION_AUTO_HIDE_MS = 5000;
@@ -10,6 +11,8 @@ export interface ConversationQaManagerOptions {
   onAnswerSlotsChange?: (slots: [string, string]) => void;
   setTimeoutFn?: (cb: () => void, ms: number) => unknown;
   clearTimeoutFn?: (timer: unknown) => void;
+  /** Optional in-memory Work Knowledge store (shared with Presentation Mode). */
+  knowledgeStore?: KnowledgeContextProvider;
 }
 
 export class ConversationQaManager {
@@ -18,6 +21,7 @@ export class ConversationQaManager {
   private readonly _onAnswerSlotsChange?: (slots: [string, string]) => void;
   private readonly _setTimeoutFn: (cb: () => void, ms: number) => unknown;
   private readonly _clearTimeoutFn: (timer: unknown) => void;
+  private readonly _knowledgeStore?: KnowledgeContextProvider;
 
   private _answerSlots: [string, string] = ['', ''];
   private _latestConfirmedQuestion: string | null = null;
@@ -32,6 +36,7 @@ export class ConversationQaManager {
     this._onAnswerSlotsChange = options.onAnswerSlotsChange;
     this._setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this._clearTimeoutFn = options.clearTimeoutFn ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
+    this._knowledgeStore = options.knowledgeStore;
   }
 
   public get answerSlots(): [string, string] {
@@ -107,10 +112,12 @@ export class ConversationQaManager {
       const requestId = ++this._activeRequestId;
 
       try {
+        const knowledgeContext = resolveKnowledgeContext(this._knowledgeStore, text);
         const slots = await this._geminiClient.generateConversationSuggestions(
           text,
           lang,
-          recentTurns
+          recentTurns,
+          knowledgeContext
         );
         if (this._activeRequestId === requestId) {
           // Fresh reply supersedes any earlier statement's 5s countdown.
