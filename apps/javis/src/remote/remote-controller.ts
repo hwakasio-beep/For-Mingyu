@@ -10,6 +10,7 @@ import type {
 } from '../types/remote.ts';
 import {
   DEFAULT_REMOTE_SENSITIVITY_MS,
+  type ConnectionStatus,
   type RemoteSensitivityMs,
 } from '../types/app-state.ts';
 import { paginateScript, wrapText } from '../core/text-wrap.ts';
@@ -351,7 +352,7 @@ export class PresentationScriptSession {
   }
 
   public getDisplayState(
-    connectionStatus: 'connected' | 'disconnected' = 'connected'
+    connectionStatus: ConnectionStatus = 'connected'
   ): PresentationDisplayState {
     const currentLineIndex =
       this._currentPageIndex * G2_DISPLAY.PRESENTATION_CURRENT_LINES;

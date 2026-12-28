@@ -17,7 +17,9 @@ import {
   processScriptFile,
 } from '../core/script-loader.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
+import { updatePairRollingLines } from './rolling-lines.ts';
 import type { ConversationDisplayState } from '../types/display.ts';
+import { SttSessionManager } from '../stt/stt-session-manager.ts';
 
 const SAMPLE_PRESENTATION_SCRIPT = `Good morning team and welcome to the JAVIS presentation.
 Today we introduce our minimal display teleprompter for Even G2 smart glasses.
@@ -25,19 +27,30 @@ With Page Pro Max remote integration, speaker paging is debounced with zero jitt
 The 576x288 green OLED display guarantees zero overlap and crystal-clear waveguide readability.
 Thank you for joining our demonstration today.`;
 
+export interface CompanionViewOptions {
+  sessionManager?: SttSessionManager;
+}
+
 export interface CompanionViewHandle {
   dispose: () => void;
   getSttEngine: () => SttEngine;
+  getSessionManager?: () => SttSessionManager;
+  getGuidanceMessage?: () => string | null;
 }
 
-export function mountCompanionView(container: HTMLElement): CompanionViewHandle {
+export function mountCompanionView(
+  container: HTMLElement,
+  options?: CompanionViewOptions
+): CompanionViewHandle {
   let currentMode: AppMode = 'presentation';
   let currentStt: SttEngine = 'soniox';
   let currentSensitivity: RemoteSensitivityMs = DEFAULT_REMOTE_SENSITIVITY_MS;
   let isRunningRealtime: boolean = false;
+  let currentGuidance: string | null = null;
 
   const scriptSession = new PresentationScriptSession(SAMPLE_PRESENTATION_SCRIPT);
   const apiKeys = loadApiKeys();
+  const sessionManager = options?.sessionManager ?? new SttSessionManager();
 
   // In-memory conversation state for layout modeling
   const conversationState: ConversationDisplayState = {
@@ -65,6 +78,7 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
         scriptSession.prevPage();
       } else if (payload.command === 'stop') {
         isRunningRealtime = false;
+        void sessionManager.stop();
       }
       render();
     },
@@ -72,6 +86,41 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
 
   // Attach global keyboard and wheel listeners for Page Pro Max
   remoteController.attachDomListeners();
+
+  // Setup STT Session Manager Callbacks
+  sessionManager.setCallbacks({
+    onStatusChange: (status) => {
+      if (status === 'disconnected') {
+        isRunningRealtime = false;
+      }
+      render();
+    },
+    onTranscript: (event) => {
+      if (currentMode === 'conversation') {
+        // Option 1: line 0 = original, line 1 = translation (always as a pair).
+        // Falls back to the single-stream rolling helper when no translation.
+        conversationState.rollingLines = updatePairRollingLines(
+          conversationState.rollingLines,
+          {
+            original: event.text,
+            translation: event.translation,
+            isFinal: event.isFinal,
+          }
+        );
+        render();
+      }
+    },
+    onGuidance: (guideMessage) => {
+      currentGuidance = guideMessage;
+      if (currentMode === 'conversation') {
+        conversationState.rollingLines = [
+          { text: guideMessage, tone: 'interim' },
+          { text: '', tone: 'interim' },
+        ];
+      }
+      render();
+    },
+  });
 
   container.innerHTML = `
     <div class="javis-companion" style="
@@ -149,6 +198,20 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
           대화 모드 (Conversation)
         </button>
       </div>
+
+      <!-- Guidance Notice Banner -->
+      <div id="companionGuidanceStatus" role="status" aria-live="polite" style="
+        display: none;
+        font-size: 13px;
+        font-weight: 600;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: #241616;
+        border: 1px solid #7f1d1d;
+        color: #fca5a5;
+        text-align: center;
+        letter-spacing: 0.01em;
+      "></div>
 
       <!-- Realtime Start/Stop (Largest Button on Screen) -->
       <button id="btnStartRealtime" type="button" style="
@@ -461,6 +524,7 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
   // DOM references
   const previewMount = container.querySelector('#g2PreviewMount') as HTMLElement;
   const previewPageIndicator = container.querySelector('#previewPageIndicator') as HTMLElement;
+  const companionGuidanceStatus = container.querySelector('#companionGuidanceStatus') as HTMLElement;
   const btnModePresentation = container.querySelector('#btnModePresentation') as HTMLButtonElement;
   const btnModeConversation = container.querySelector('#btnModeConversation') as HTMLButtonElement;
   const btnStartRealtime = container.querySelector('#btnStartRealtime') as HTMLButtonElement;
@@ -503,6 +567,15 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
     scriptPastePanel.style.display = isPresentation ? 'flex' : 'none';
     conversationInfoPanel.style.display = !isPresentation ? 'flex' : 'none';
 
+    // Guidance Banner on Companion View
+    if (currentGuidance) {
+      companionGuidanceStatus.textContent = currentGuidance;
+      companionGuidanceStatus.style.display = 'block';
+    } else {
+      companionGuidanceStatus.textContent = '';
+      companionGuidanceStatus.style.display = 'none';
+    }
+
     // Update Realtime Button
     if (isRunningRealtime) {
       btnStartRealtime.textContent = `■ 실시간 중지 (${currentStt.toUpperCase()})`;
@@ -519,7 +592,7 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
     }
 
     // Render G2 Display Preview
-    const connectionStatus = isRunningRealtime ? 'connected' : 'disconnected';
+    const connectionStatus = isRunningRealtime ? sessionManager.status : 'disconnected';
     if (isPresentation) {
       const displayState = scriptSession.getDisplayState(connectionStatus);
       const vm = renderDisplay(displayState);
@@ -549,8 +622,41 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
     render();
   });
 
-  btnStartRealtime.addEventListener('click', () => {
-    isRunningRealtime = !isRunningRealtime;
+  btnStartRealtime.addEventListener('click', async () => {
+    if (isRunningRealtime) {
+      isRunningRealtime = false;
+      await sessionManager.stop();
+      render();
+      return;
+    }
+
+    currentGuidance = null;
+    const currentKeys = {
+      soniox: keySonioxInput.value.trim(),
+      deepgram: keyDeepgramInput.value.trim(),
+      gemini: keyGeminiInput.value.trim(),
+    };
+
+    const startResult = await sessionManager.start({
+      engine: currentStt,
+      mode: currentMode,
+      keys: currentKeys,
+    });
+
+    if (!startResult.success) {
+      isRunningRealtime = false;
+      currentGuidance = startResult.guideMessage ?? '키 필요';
+      if (currentMode === 'conversation') {
+        conversationState.rollingLines = [
+          { text: currentGuidance, tone: 'interim' },
+          { text: '', tone: 'interim' },
+        ];
+      }
+      render();
+      return;
+    }
+
+    isRunningRealtime = true;
     render();
   });
 
@@ -564,7 +670,10 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
   });
 
   btnEyesFreeStop.addEventListener('click', () => {
+    isRunningRealtime = false;
+    void sessionManager.stop();
     remoteController.triggerCommand('stop', 'touch');
+    render();
   });
 
   // Script Paste Input
@@ -717,7 +826,10 @@ export function mountCompanionView(container: HTMLElement): CompanionViewHandle 
   return {
     dispose: () => {
       remoteController.destroy();
+      sessionManager.destroy();
     },
     getSttEngine: () => currentStt,
+    getSessionManager: () => sessionManager,
+    getGuidanceMessage: () => currentGuidance,
   };
 }

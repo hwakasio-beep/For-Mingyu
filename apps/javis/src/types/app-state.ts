@@ -22,8 +22,16 @@ export const DEFAULT_REMOTE_SENSITIVITY_MS: RemoteSensitivityMs = 280;
 
 /**
  * Connection status for the glasses / STT bridge.
+ * - 'connected': Active live connection (dot '●')
+ * - 'disconnected': Idle / stopped (dot '!')
+ * - 'connecting': Initial handshake in progress (dot '!')
+ * - 'reconnecting': Reconnecting after socket drop / backoff timer active (dot '!')
  */
-export type ConnectionStatus = 'connected' | 'disconnected';
+export type ConnectionStatus =
+  | 'connected'
+  | 'disconnected'
+  | 'connecting'
+  | 'reconnecting';
 
 /**
  * User API Keys stored strictly in phone localStorage.
