@@ -15,3 +15,5 @@
 | --- | --- |
 | [#1](https://github.com/hwakasio-beep/For-Mingyu/issues/1) | [기획/규칙] 3인 AI 협업 워크플로우 & Even G2 STT 플러그인 1차 스펙 |
 | [#2](https://github.com/hwakasio-beep/For-Mingyu/issues/2) | [기획/MVP] Even G2 직장 스몰토크 영어공부 앱 (중급) |
+
+> Automation check: Gemini Auto Coder connected.
