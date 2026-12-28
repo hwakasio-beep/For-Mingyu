@@ -1,0 +1,46 @@
+name: Gemini Auto Coder
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  gemini:
+    if: >-
+      !github.event.issue.pull_request &&
+      startsWith(github.event.comment.body, '/gemini') &&
+      contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Gemini CLI
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_TRUST_WORKSPACE: 'true'
+          GH_TOKEN: ${{ github.token }}
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          gemini_model: gemini-3.8-flash
+          prompt: |
+            You are working on repository ${{ github.repository }}.
+            Issue #${{ github.event.issue.number }}: ${{ github.event.issue.title }}
+            Issue body:
+            ${{ github.event.issue.body }}
+
+            User instruction:
+            ${{ github.event.comment.body }}
+
+            Rules:
+            - Never commit secrets, API keys, or personal data (this is a public repo).
+            - Create a new branch, implement the requested changes, run available checks/builds, push the branch, and open a Pull Request referencing Closes #${{ github.event.issue.number }}.
+            - Do NOT push directly to main or merge the PR.
+            - Post a short summary comment on the issue with the PR link when finished.
