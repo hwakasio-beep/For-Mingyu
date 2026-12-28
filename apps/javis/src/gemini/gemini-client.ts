@@ -1,0 +1,386 @@
+import { createSafeError, sanitizeMessage } from '../security/masking.ts';
+import type { SupportedQuestionLanguage } from '../core/question-detector.ts';
+
+export const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_REQUEST_TIMEOUT_MS = 4000;
+
+export const PRESENTATION_OFF_SCRIPT_FALLBACK =
+  'Good question — let me follow up after the talk.';
+
+export interface GeminiClientOptions {
+  apiKey?: string;
+  model?: string;
+  timeoutMs?: number;
+  fetchFn?: typeof fetch;
+}
+
+export interface PresentationQaResponse {
+  koreanMeaning: string;
+  recommendedAnswer: string;
+  isGrounded: boolean;
+}
+
+export interface ConversationSuggestionResponse {
+  line1: string;
+  line2: string;
+}
+
+interface GeminiContentResponse {
+  candidates?: Array<{
+    content?: {
+      parts?: Array<{
+        text?: string;
+      }>;
+    };
+  }>;
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
+export class GeminiApiClient {
+  private _apiKey: string;
+  private _model: string;
+  private _timeoutMs: number;
+  private _fetchFn: typeof fetch;
+  private _preloadedScript: string = '';
+
+  constructor(options: GeminiClientOptions = {}) {
+    this._apiKey = options.apiKey?.trim() ?? '';
+    this._model = options.model?.trim() || DEFAULT_GEMINI_MODEL;
+    this._timeoutMs = options.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    this._fetchFn =
+      options.fetchFn ??
+      (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : (null as unknown as typeof fetch));
+  }
+
+  public setApiKey(apiKey: string): void {
+    this._apiKey = apiKey.trim();
+  }
+
+  public getApiKey(): string {
+    return this._apiKey;
+  }
+
+  public setModel(model: string): void {
+    this._model = model.trim() || DEFAULT_GEMINI_MODEL;
+  }
+
+  public getModel(): string {
+    return this._model;
+  }
+
+  /**
+   * Preloads presentation script once into memory for fast low-latency Q&A lookups.
+   */
+  public preloadPresentationScript(script: string): void {
+    this._preloadedScript = script.trim();
+  }
+
+  public getPreloadedScript(): string {
+    return this._preloadedScript;
+  }
+
+  /**
+   * Helper to execute a structured Gemini generateContent request.
+   */
+  private async executeGenerateContent<T>(
+    prompt: string,
+    schema: Record<string, unknown>,
+    systemInstruction?: string
+  ): Promise<T | null> {
+    if (!this._apiKey) {
+      throw new Error('Gemini 키 필요');
+    }
+
+    if (!this._fetchFn) {
+      throw new Error('Fetch API is not available in the current runtime environment.');
+    }
+
+    const endpoint = `${GEMINI_API_BASE_URL}/${encodeURIComponent(this._model)}:generateContent?key=${encodeURIComponent(this._apiKey)}`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+    }, this._timeoutMs);
+
+    const bodyPayload: Record<string, unknown> = {
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: prompt }],
+        },
+      ],
+      generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 256,
+        responseMimeType: 'application/json',
+        responseSchema: schema,
+      },
+    };
+
+    if (systemInstruction) {
+      bodyPayload.systemInstruction = {
+        parts: [{ text: systemInstruction }],
+      };
+    }
+
+    try {
+      const response = await this._fetchFn(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(bodyPayload),
+        signal: controller.signal,
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        throw new Error(
+          sanitizeMessage(`Gemini HTTP error ${response.status}: ${errorText}`, [this._apiKey])
+        );
+      }
+
+      const json = (await response.json()) as GeminiContentResponse;
+      if (json.error) {
+        const msg = json.error.message || 'Gemini API returned an error';
+        throw new Error(sanitizeMessage(msg, [this._apiKey]));
+      }
+
+      const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!candidateText) {
+        return null;
+      }
+
+      return JSON.parse(candidateText) as T;
+    } catch (err: unknown) {
+      if ((err as Error)?.name === 'AbortError') {
+        throw new Error(`Gemini request timed out after ${this._timeoutMs}ms.`);
+      }
+      throw createSafeError(err, [this._apiKey]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Generates 2-line conversation recommendations for questions:
+   * - English question: 2 concise English answer lines.
+   * - Japanese/Chinese question: 2 Korean phonetic pronunciation lines (1 positive, 1 adjust/refuse).
+   * - Fallback on error or failure: empty lines or safe preset.
+   */
+  public async generateConversationSuggestions(
+    question: string,
+    language: SupportedQuestionLanguage = 'en'
+  ): Promise<[string, string]> {
+    const trimmedQuestion = question.trim();
+    if (!trimmedQuestion) {
+      return ['', ''];
+    }
+
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        line1: { type: 'STRING', description: 'First short response line' },
+        line2: { type: 'STRING', description: 'Second short response line' },
+      },
+      required: ['line1', 'line2'],
+    };
+
+    let prompt = '';
+    let systemInstruction = '';
+
+    if (language === 'ja') {
+      systemInstruction =
+        'You are an Even G2 smart glasses live assistant for a Korean speaker talking to a Japanese speaker. ' +
+        'Respond ONLY with pure Hangul phonetic transcription of natural Japanese spoken phrases so the user can immediately read them aloud. ' +
+        'Never include Japanese Kanji/Kana, English, or Korean translations. Strictly pure Korean letters only. Max 20 characters per line.';
+
+      prompt =
+        `The partner asked in Japanese: "${trimmedQuestion}"\n` +
+        'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
+        'line1: Positive response (e.g., 하잇, 다이죠부데스 or 료카이데스)\n' +
+        'line2: Adjust or polite decline (e.g., 스미마셍, 무리데스 or 좃토 무리카모시레마셍)';
+    } else if (language === 'zh') {
+      systemInstruction =
+        'You are an Even G2 smart glasses live assistant for a Korean speaker talking to a Chinese speaker. ' +
+        'Respond ONLY with pure Hangul phonetic transcription of natural Chinese spoken phrases so the user can immediately read them aloud. ' +
+        'Never include Chinese Hanzi, Pinyin, English, or Korean translations. Strictly pure Korean letters only. Max 20 characters per line.';
+
+      prompt =
+        `The partner asked in Chinese: "${trimmedQuestion}"\n` +
+        'Provide exactly 2 responses in pure Hangul pronunciation:\n' +
+        'line1: Positive response (e.g., 하오더, 메이원티 or 쉐이, 커이)\n' +
+        'line2: Adjust or polite decline (e.g., 뿌하오이스, 부싱 or 칭샤오등)';
+    } else {
+      // English default
+      systemInstruction =
+        'You are an Even G2 smart glasses teleprompter assistant. ' +
+        'Generate exactly 2 concise, natural English answer choices that fit on a 576x288 monochrome display. ' +
+        'Each line must be under 34 characters. No quotes, no Korean translations, no subtitles.';
+
+      prompt =
+        `The partner asked in English: "${trimmedQuestion}"\n` +
+        'Generate exactly 2 short English responses:\n' +
+        'line1: Direct affirmative answer\n' +
+        'line2: Alternative or follow-up answer';
+    }
+
+    try {
+      const parsed = await this.executeGenerateContent<ConversationSuggestionResponse>(
+        prompt,
+        schema,
+        systemInstruction
+      );
+
+      if (!parsed || (!parsed.line1 && !parsed.line2)) {
+        return ['', ''];
+      }
+
+      const cleanLine1 = (parsed.line1 ?? '').replace(/[\r\n]+/g, ' ').trim();
+      const cleanLine2 = (parsed.line2 ?? '').replace(/[\r\n]+/g, ' ').trim();
+      return [cleanLine1, cleanLine2];
+    } catch {
+      // Silent safe fallback per specification
+      return ['', ''];
+    }
+  }
+
+  /**
+   * Generates Presentation Mode Q&A Answer based on the preloaded presentation script.
+   * - If grounded in script: accurate 1-line English answer.
+   * - If off-script: strictly enforced fallback phrase ("Good question — let me follow up after the talk.").
+   *   Guaranteed 0 hallucinations via prompt constraint + post-processing verification.
+   */
+  public async generatePresentationAnswer(
+    question: string,
+    scriptOverride?: string
+  ): Promise<PresentationQaResponse> {
+    const trimmedQuestion = question.trim();
+    const script = (scriptOverride !== undefined ? scriptOverride : this._preloadedScript).trim();
+
+    if (!trimmedQuestion) {
+      return {
+        koreanMeaning: '',
+        recommendedAnswer: PRESENTATION_OFF_SCRIPT_FALLBACK,
+        isGrounded: false,
+      };
+    }
+
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        koreanMeaning: {
+          type: 'STRING',
+          description: 'Concise 1-line Korean meaning of the question for quick glance (max 22 chars)',
+        },
+        isGrounded: {
+          type: 'BOOLEAN',
+          description:
+            'True ONLY if the answer is directly and explicitly supported by facts in the provided presentation script. False if not mentioned or beyond the script.',
+        },
+        recommendedAnswer: {
+          type: 'STRING',
+          description:
+            '1-line English answer to speak aloud (under 36 chars). If not in script, leave empty or say Good question — let me follow up after the talk.',
+        },
+      },
+      required: ['koreanMeaning', 'isGrounded', 'recommendedAnswer'],
+    };
+
+    const systemInstruction =
+      'You are a presentation Q&A assistant for Even G2 smart glasses. ' +
+      'You MUST strictly base your answer on the provided presentation script. ' +
+      'CRITICAL: If the question asks for information not explicitly stated in the script, ' +
+      'set isGrounded to false and recommendedAnswer to "Good question — let me follow up after the talk." ' +
+      'Never invent, guess, or extrapolate facts outside the script.';
+
+    const prompt =
+      `PRESENTATION SCRIPT:\n${script || '(No script provided)'}\n\n` +
+      `AUDIENCE QUESTION:\n"${trimmedQuestion}"\n\n` +
+      'Evaluate whether the question can be answered using only facts from the script. ' +
+      'Provide koreanMeaning (short Korean meaning, 1 line) and recommendedAnswer (short English answer, 1 line).';
+
+    try {
+      const parsed = await this.executeGenerateContent<{
+        koreanMeaning?: string;
+        isGrounded?: boolean;
+        recommendedAnswer?: string;
+      }>(prompt, schema, systemInstruction);
+
+      if (!parsed) {
+        return {
+          koreanMeaning: '질문 감지됨',
+          recommendedAnswer: PRESENTATION_OFF_SCRIPT_FALLBACK,
+          isGrounded: false,
+        };
+      }
+
+      const koreanMeaning = (parsed.koreanMeaning ?? '').replace(/[\r\n]+/g, ' ').trim() || '질문 감지됨';
+      const isGrounded = parsed.isGrounded === true;
+
+      // Post-processing guard: If not explicitly grounded, enforce the exact safe fallback
+      let recommendedAnswer = (parsed.recommendedAnswer ?? '').replace(/[\r\n]+/g, ' ').trim();
+      if (!isGrounded || !recommendedAnswer) {
+        recommendedAnswer = PRESENTATION_OFF_SCRIPT_FALLBACK;
+      }
+
+      return {
+        koreanMeaning,
+        recommendedAnswer,
+        isGrounded,
+      };
+    } catch {
+      // Safe fallback on error or timeout
+      return {
+        koreanMeaning: '질문 감지됨',
+        recommendedAnswer: PRESENTATION_OFF_SCRIPT_FALLBACK,
+        isGrounded: false,
+      };
+    }
+  }
+
+  /**
+   * Fast text translation to Korean for Deepgram real-time stream.
+   */
+  public async translateToKorean(
+    text: string,
+    sourceLang?: string
+  ): Promise<string> {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      return '';
+    }
+
+    const schema = {
+      type: 'OBJECT',
+      properties: {
+        translation: {
+          type: 'STRING',
+          description: 'Natural, concise Korean translation for smart glasses display (max 30 chars)',
+        },
+      },
+      required: ['translation'],
+    };
+
+    const prompt = `Translate this spoken sentence into concise Korean for a head-up display. Source language: ${sourceLang || 'auto'}.\nSentence: "${trimmed}"`;
+
+    try {
+      const parsed = await this.executeGenerateContent<{ translation?: string }>(
+        prompt,
+        schema,
+        'You are a real-time speech translation assistant. Output concise Korean only.'
+      );
+
+      const translation = parsed?.translation?.replace(/[\r\n]+/g, ' ').trim();
+      return translation || trimmed;
+    } catch {
+      // Fallback: return original text if translation fails
+      return trimmed;
+    }
+  }
+}

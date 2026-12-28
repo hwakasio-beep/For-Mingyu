@@ -1,34 +1,42 @@
 # JAVIS (Even G2 Presentation & Conversation Assistant)
 
 Even G2 스마트 글래스(576×288 단색 그린 OLED)를 위한 발표 텔레프롬프터 및 실시간 대화 어시스턴트 앱입니다.
-Part 1/3에서는 576×288 미니멀 디스플레이 모델, 폰 컴패니언 UI, 그리고 Page Pro Max 전용 리모컨 모듈을 제공합니다.
 
-## 주요 기능 (Part 1/3)
+## 주요 기능
 
-1. **576×288 단색 그린 OLED 디스플레이 모델**:
-   - 발표 모드: 현재 3줄(크게) + 다음 1줄(연하게) = 총 4줄 레이아웃 (영문 34~38자 기준 단어 단위 자동 줄바꿈)
-   - Q&A 오버레이 예약 레이아웃: 대본 2줄 + 하단 패널(한글 뜻 1줄 + 영어 추천 답변 1줄)
-   - 대화 모드: 2줄 롤링 영역 + 2줄 추천 답변 슬롯 + 상단 미니 연결 점(`●` / `!`)
-   - 잘림·겹침 0의 순수 렌더링 모델
-2. **Page Pro Max 리모컨 (발표 모드 전용)**:
-   - 휠 스크롤 / 페이지 넘김 / 방향키를 통한 1틱 = 정확히 1페이지 넘김
-   - 디바운스 쿨다운: 민감 180ms / 보통 280ms(기본) / 둔감 420ms 프리셋
-   - `e.repeat` 키 이벤트 완전 무시
-   - 대화 모드에서는 리모컨 입력이 비활성화되어 오동작 0건
-   - **볼륨 키 (`VolumeUp` / `VolumeDown`) 후크**: best-effort로 연결되어 있으나, Even Hub 플러그인 WebView 및 모바일 OS 환경에서는 OS가 물리 볼륨 키를 가로채는 경우가 많아 모든 기기에서 동작이 보장되지 않습니다. 미지원 기기에서도 오류나 오동작 없이 안전하게 무시됩니다.
-3. **폰 컴패니언 UI**:
-   - 모드 토글 (발표 / 대화)
-   - 대본 붙여넣기 박스 및 자동 페이지 분할
-   - 대본 파일 불러오기 (`📄 파일 불러오기`: `.txt` / `.md` / `text/plain`, 최대 1MB, BOM 제거·줄바꿈 정규화)
-   - Page Pro Max 감도 3단계 선택 (180 / 280 / 420 ms)
-   - STT 엔진 토글 (Soniox / Deepgram)
-   - API 키 3칸 입력 (Soniox, Deepgram, Gemini)
-   - 화면에서 가장 큰 **`실시간 시작`** 버튼
-   - 발표 모드 전용 아이즈프리 2존 원격 제어 터치 패널 (이전 / 다음 / 중지)
+### 1. 발표 모드 (Presentation Mode — 영어 전용)
+- **576×288 OLED 디스플레이 최적화**: 현재 3줄(크게, bright) + 다음 1줄(연하게, interim preview) = 총 4줄 레이아웃 (영문 34~38자 기준 단어 단위 자동 줄바꿈)
+- **대본 컨텍스트 사전 로드 (1회)**: 발표 시작 시 대본을 Gemini 컨텍스트에 1회 미리 로드하여 저지연 Q&A 유지
+- **돌발 질문 감지 & Q&A 패널**:
+  - 돌발 영어 질문 감지 시 4줄 레이아웃: 상단 대본 2줄 유지 + 하단 빠른 한글 뜻 1줄 + 영어 추천 답변 1줄 (한글 부제 없음)
+  - **대본 내 질문**: 대본 사실에 근거한 정확한 영어 추천 답변 1줄
+  - **대본 외 질문**: 내용을 지어내지(hallucination) 않고 정중하게 받아치는 안전 폴백 1줄 (`Good question — let me follow up after the talk.`)
+  - **자동 닫기**: Page Pro Max로 다음 슬라이드로 넘기면 즉시 닫힘 (추가 버튼 0개), 그대로 두면 12초 후 자동 숨김
+- **Page Pro Max 리모컨 (발표 전용)**:
+  - 휠 스크롤 / 페이지 넘김 / 방향키 1틱 = 정확히 1페이지
+  - 디바운스 쿨다운: 민감 180ms / 보통 280ms(기본) / 둔감 420ms
+  - `e.repeat` 연속 입력 무시, 텍스트 입력 영역(input/textarea) 타이핑 보호
+  - 볼륨 키(`VolumeUp`/`VolumeDown`) best-effort 후크
 
-> ⚠️ **보안 안내**: 본 저장소는 공개 저장소입니다. API 키는 절대로 코드, 커밋, 로그, `.env` 파일에 기록하지 않습니다. 모든 API 키는 사용자의 폰 브라우저 `localStorage`에만 안전하게 보관됩니다.
+### 2. 대화 모드 (Conversation Mode — en / ja / zh ↔ ko)
+- **2줄 롤링 STT**: 최신 2줄만 크게 유지. 확정(`isFinal: true`)은 밝게, 진행 중(interim)은 연하게 표시
+- **깜빡임 방지 (latest-confirmed-question lock)**: 연속 발화 중에는 가장 마지막 확정 의문문 1개 기준으로만 답변 2줄 유지 (평서문이 이어져도 답변이 흔들리지 않음)
+- **의문문에만 추천 답변 표시**:
+  - 영어(`en`) 질문: 짧은 영어 추천 답변 2줄 (한글 부제 없음)
+  - 일본어(`ja`)·중국어(`zh`) 질문: 바로 소리 내어 따라 읽을 수 있는 한글 발음 표기 2줄 (긍정 1줄 / 조율·거절 1줄, 예: `하잇, 다이죠부데스` / `스미마셍, 무리데스`)
+  - 평서문: 추천 답변 미표시 (번역 텍스트만 깔끔하게 표시)
+- **5초 자동 숨김**: 마지막 의문문 이후 평서문만 이어지면 5초 뒤 추천 답변 2줄 자동 숨김
+- 대화 모드에서는 Page Pro Max 리모컨 입력이 비활성화되어 오동작 0건
 
-## 실행 및 빌드
+### 3. 음성 스트리밍 & 실시간 번역
+- **G2 글래스 마이크 (16kHz / 16-bit LE / Mono PCM)**: `audioControl(true)` 호출 전 `waitForEvenAppBridge()` / `createStartUpPageContainer` 호출로 실기 글래스 마이크 호환성 보장
+- **Soniox STT 스트리밍**: `stt-rt-v6` 모델, `['soniox-api-key', key]` 서브프로토콜, 실시간 원문 + 번역 스트리밍
+- **Deepgram STT 스트리밍**: `nova-3` 모델, 대화 모드 `language=multi`, 번역은 Gemini 빠른 번역 경로로 연결
+- **지수 백오프 자동 재연결**: 500ms → 1000ms → 2000ms ... (최대 10초 캡), 이전 final 텍스트 보존, 단일 타이머 가드
+
+> ⚠️ **보안 안내**: 본 저장소는 공개 저장소입니다. API 키는 절대로 코드, 커밋, 로그, 에러, `.env` 파일에 기록하지 않습니다. 모든 API 키는 사용자의 폰 브라우저 `localStorage`에만 안전하게 보관됩니다.
+
+## 실행 · 빌드 · 패키징 · 테스트
 
 ```bash
 # 의존성 설치
@@ -37,9 +45,23 @@ npm install
 # 타입 검사
 npm run typecheck
 
-# 단위 테스트 실행
+# 단위 테스트 실행 (전체 테스트)
 npm test
 
-# 프로덕션 빌드
+# 프로덕션 빌드 (dist/ 생성)
 npm run build
+
+# Even Hub .ehpk 패키징 (app.json + dist/ -> javis.ehpk)
+npm run pack
 ```
+
+## Even Hub 패키징 규격 (`app.json`)
+- **Package ID**: `com.formingyu.javis`
+- **App Name**: `JAVIS`
+- **Min SDK Version**: `0.0.16`
+- **Permissions**: `g2-microphone`, `network`
+- **Network Whitelist**:
+  - `https://stt-rt.soniox.com`
+  - `wss://stt-rt.soniox.com`
+  - `wss://api.deepgram.com`
+  - `https://generativelanguage.googleapis.com`

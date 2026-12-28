@@ -150,8 +150,44 @@ export {
   resolveToneColor,
 } from './ui/g2-preview-view.ts';
 
-import { mountCompanionView, type CompanionViewHandle } from './ui/companion-view.ts';
-export { mountCompanionView, type CompanionViewHandle };
+// Part 3: Question Detection, Gemini Client & Q&A Managers
+export {
+  detectLanguage,
+  detectQuestion,
+  isQuestion,
+  type QuestionDetectionResult,
+  type SupportedQuestionLanguage,
+} from './core/question-detector.ts';
+
+export {
+  GeminiApiClient,
+  GEMINI_API_BASE_URL,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_REQUEST_TIMEOUT_MS,
+  PRESENTATION_OFF_SCRIPT_FALLBACK,
+  type ConversationSuggestionResponse,
+  type GeminiClientOptions,
+  type PresentationQaResponse,
+} from './gemini/gemini-client.ts';
+
+export {
+  ConversationQaManager,
+  CONVERSATION_AUTO_HIDE_MS,
+  type ConversationQaManagerOptions,
+} from './core/conversation-qa-manager.ts';
+
+export {
+  PresentationQaManager,
+  PRESENTATION_QA_AUTO_HIDE_MS,
+  type PresentationQaManagerOptions,
+} from './core/presentation-qa-manager.ts';
+
+import {
+  mountCompanionView,
+  type CompanionViewHandle,
+  type CompanionViewOptions,
+} from './ui/companion-view.ts';
+export { mountCompanionView, type CompanionViewHandle, type CompanionViewOptions };
 
 // Auto-mount in browser if #app is present
 if (typeof document !== 'undefined') {

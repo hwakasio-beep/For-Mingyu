@@ -1,9 +1,9 @@
-import {
+import type {
   AppMode,
-  DEFAULT_REMOTE_SENSITIVITY_MS,
   RemoteSensitivityMs,
   SttEngine,
 } from '../types/app-state.ts';
+import { DEFAULT_REMOTE_SENSITIVITY_MS } from '../types/app-state.ts';
 import {
   PageProMaxRemoteController,
   PresentationScriptSession,
@@ -18,8 +18,11 @@ import {
 } from '../core/script-loader.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
 import { updatePairRollingLines } from './rolling-lines.ts';
-import type { ConversationDisplayState } from '../types/display.ts';
+import type { ConversationDisplayState, PresentationDisplayState } from '../types/display.ts';
 import { SttSessionManager } from '../stt/stt-session-manager.ts';
+import { GeminiApiClient } from '../gemini/gemini-client.ts';
+import { ConversationQaManager } from '../core/conversation-qa-manager.ts';
+import { PresentationQaManager } from '../core/presentation-qa-manager.ts';
 
 const SAMPLE_PRESENTATION_SCRIPT = `Good morning team and welcome to the JAVIS presentation.
 Today we introduce our minimal display teleprompter for Even G2 smart glasses.
@@ -29,6 +32,9 @@ Thank you for joining our demonstration today.`;
 
 export interface CompanionViewOptions {
   sessionManager?: SttSessionManager;
+  geminiClient?: GeminiApiClient;
+  conversationQaManager?: ConversationQaManager;
+  presentationQaManager?: PresentationQaManager;
 }
 
 export interface CompanionViewHandle {
@@ -36,6 +42,9 @@ export interface CompanionViewHandle {
   getSttEngine: () => SttEngine;
   getSessionManager?: () => SttSessionManager;
   getGuidanceMessage?: () => string | null;
+  getGeminiClient?: () => GeminiApiClient;
+  getConversationQaManager?: () => ConversationQaManager;
+  getPresentationQaManager?: () => PresentationQaManager;
 }
 
 export function mountCompanionView(
@@ -52,19 +61,44 @@ export function mountCompanionView(
   const apiKeys = loadApiKeys();
   const sessionManager = options?.sessionManager ?? new SttSessionManager();
 
+  const geminiClient =
+    options?.geminiClient ??
+    new GeminiApiClient({
+      apiKey: apiKeys.gemini,
+    });
+
+  // Preload initial script into Gemini context
+  geminiClient.preloadPresentationScript(SAMPLE_PRESENTATION_SCRIPT);
+
   // In-memory conversation state for layout modeling
   const conversationState: ConversationDisplayState = {
     mode: 'conversation',
     rollingLines: [
       { text: 'Waiting for partner speech...', tone: 'interim' },
-      { text: 'How was the quarterly planning session?', tone: 'final' },
+      { text: '', tone: 'final' },
     ],
-    answerSlots: [
-      'It went very smoothly, roadmap approved.',
-      'We had great discussions on latency targets.',
-    ],
+    answerSlots: ['', ''],
     connectionStatus: 'disconnected',
   };
+
+  const conversationQaManager =
+    options?.conversationQaManager ??
+    new ConversationQaManager({
+      geminiClient,
+      onAnswerSlotsChange: (slots) => {
+        conversationState.answerSlots = slots;
+        render();
+      },
+    });
+
+  const presentationQaManager =
+    options?.presentationQaManager ??
+    new PresentationQaManager({
+      geminiClient,
+      onOverlayChange: () => {
+        render();
+      },
+    });
 
   const remoteController = new PageProMaxRemoteController({
     sensitivityMs: currentSensitivity,
@@ -73,6 +107,7 @@ export function mountCompanionView(
       if (currentMode !== 'presentation') return;
 
       if (payload.command === 'next') {
+        presentationQaManager.handleRemoteCommand('next');
         scriptSession.nextPage();
       } else if (payload.command === 'prev') {
         scriptSession.prevPage();
@@ -107,7 +142,17 @@ export function mountCompanionView(
             isFinal: event.isFinal,
           }
         );
+        void conversationQaManager.handleTranscript({
+          text: event.text,
+          isFinal: event.isFinal,
+          language: event.language,
+        });
         render();
+      } else if (currentMode === 'presentation') {
+        void presentationQaManager.handleTranscript({
+          text: event.text,
+          isFinal: event.isFinal,
+        });
       }
     },
     onGuidance: (guideMessage) => {
@@ -140,7 +185,7 @@ export function mountCompanionView(
           <div style="font-size:12px;color:#929ca6;">Even G2 발표 &amp; 대화 어시스턴트 (576×288)</div>
         </div>
         <div style="font-size:12px;background:#171a1d;border:1px solid #2a2f35;padding:4px 10px;border-radius:999px;color:#b9f5b0;">
-          Part 1/3 · UI &amp; Remote
+          Part 3/3 · Complete
         </div>
       </header>
 
@@ -594,13 +639,17 @@ export function mountCompanionView(
     // Render G2 Display Preview
     const connectionStatus = isRunningRealtime ? sessionManager.status : 'disconnected';
     if (isPresentation) {
-      const displayState = scriptSession.getDisplayState(connectionStatus);
+      const displayState: PresentationDisplayState = {
+        ...scriptSession.getDisplayState(connectionStatus),
+        qaOverlay: presentationQaManager.overlay,
+      };
       const vm = renderDisplay(displayState);
       previewMount.innerHTML = renderG2DisplayHtml(vm);
       previewPageIndicator.textContent = `P. ${scriptSession.getCurrentPageIndex() + 1} / ${scriptSession.getTotalPages()}`;
     } else {
       const convState: ConversationDisplayState = {
         ...conversationState,
+        answerSlots: conversationQaManager.answerSlots,
         connectionStatus,
       };
       const vm = renderDisplay(convState);
@@ -636,6 +685,21 @@ export function mountCompanionView(
       deepgram: keyDeepgramInput.value.trim(),
       gemini: keyGeminiInput.value.trim(),
     };
+
+    // Keep Gemini client key and presentation script in sync
+    geminiClient.setApiKey(currentKeys.gemini);
+    if (currentMode === 'presentation') {
+      presentationQaManager.setScript(scriptPasteArea.value);
+    }
+
+    // Connect Gemini translation hook for Deepgram, or clear for Soniox native translation
+    if (currentStt === 'deepgram') {
+      sessionManager.setTranslationHook(async (text, src) => {
+        return await geminiClient.translateToKorean(text, src);
+      });
+    } else {
+      sessionManager.setTranslationHook(undefined);
+    }
 
     const startResult = await sessionManager.start({
       engine: currentStt,
@@ -679,6 +743,7 @@ export function mountCompanionView(
   // Script Paste Input
   scriptPasteArea.addEventListener('input', () => {
     scriptSession.setScript(scriptPasteArea.value);
+    presentationQaManager.setScript(scriptPasteArea.value);
     hideScriptFileStatus();
     render();
   });
@@ -734,6 +799,7 @@ export function mountCompanionView(
       // Replace the textarea text, reset to page 1, and refresh the G2 preview.
       scriptPasteArea.value = result.content;
       scriptSession.setScript(result.content);
+      presentationQaManager.setScript(result.content);
       render();
       showScriptFileStatus(
         formatLoadedScriptStatus(result.fileName, scriptSession.getTotalPages()),
@@ -791,6 +857,7 @@ export function mountCompanionView(
   // STT Engine Toggle
   btnSttSoniox.addEventListener('click', () => {
     currentStt = 'soniox';
+    sessionManager.setTranslationHook(undefined);
     btnSttSoniox.style.border = '1px solid #b9f5b0';
     btnSttSoniox.style.background = 'rgba(185, 245, 176, 0.12)';
     btnSttSoniox.style.color = '#b9f5b0';
@@ -801,6 +868,9 @@ export function mountCompanionView(
 
   btnSttDeepgram.addEventListener('click', () => {
     currentStt = 'deepgram';
+    sessionManager.setTranslationHook(async (text, src) => {
+      return await geminiClient.translateToKorean(text, src);
+    });
     btnSttDeepgram.style.border = '1px solid #b9f5b0';
     btnSttDeepgram.style.background = 'rgba(185, 245, 176, 0.12)';
     btnSttDeepgram.style.color = '#b9f5b0';
@@ -817,7 +887,9 @@ export function mountCompanionView(
     saveApiKeys({ deepgram: keyDeepgramInput.value });
   });
   keyGeminiInput.addEventListener('change', () => {
-    saveApiKeys({ gemini: keyGeminiInput.value });
+    const val = keyGeminiInput.value.trim();
+    saveApiKeys({ gemini: val });
+    geminiClient.setApiKey(val);
   });
 
   // Initial render
@@ -827,9 +899,14 @@ export function mountCompanionView(
     dispose: () => {
       remoteController.destroy();
       sessionManager.destroy();
+      conversationQaManager.destroy();
+      presentationQaManager.destroy();
     },
     getSttEngine: () => currentStt,
     getSessionManager: () => sessionManager,
     getGuidanceMessage: () => currentGuidance,
+    getGeminiClient: () => geminiClient,
+    getConversationQaManager: () => conversationQaManager,
+    getPresentationQaManager: () => presentationQaManager,
   };
 }
