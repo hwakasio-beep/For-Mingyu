@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Even G2 직장 스몰토크 플래시카드 (576×288 MVP)</title>
+  <title>Even G2 직장 스몰토크 — Flashcard &amp; Wingman (576×288)</title>
   <style>
     :root {
       --bg: #0f1113;
@@ -11,9 +11,10 @@
       --panel-border: #2a2f35;
       --g2-bg: #050705;
       --g2-border: #344234;
+      --g2-divider: #1b241b;
       --g2-text: #e8f5e6;
       --g2-sub: #9eb59c;
-      --g2-muted: #627560;
+      --g2-muted: #89a887;
       --g2-accent: #b9f5b0;
       --ui-text: #e6eaee;
       --ui-muted: #929ca6;
@@ -22,15 +23,15 @@
     body {
       margin: 0;
       min-height: 100vh;
-      background: radial-gradient(circle at top, #181c20 0%, var(--bg) 60%);
+      background: radial-gradient(circle at top, #181c20 0%, var(--bg) 62%);
       color: var(--ui-text);
       font-family: ui-sans-serif, system-ui, -apple-system, 'Noto Sans KR', sans-serif;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 28px 16px;
-      gap: 20px;
+      padding: 24px 16px;
+      gap: 16px;
     }
     .shell {
       width: 100%;
@@ -38,13 +39,13 @@
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 18px;
+      gap: 14px;
     }
     .top-meta {
       width: 100%;
       display: flex;
       justify-content: space-between;
-      align-items: baseline;
+      align-items: center;
       flex-wrap: wrap;
       gap: 8px;
     }
@@ -62,6 +63,29 @@
       border-radius: 999px;
       padding: 4px 10px;
     }
+    .mode-switch {
+      display: inline-flex;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 4px;
+      gap: 4px;
+    }
+    .mode-btn {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--ui-muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .mode-btn.active {
+      background: rgba(185, 245, 176, 0.14);
+      color: var(--g2-accent);
+    }
     .categories {
       width: 100%;
       display: flex;
@@ -74,13 +98,11 @@
       border: 1px solid var(--panel-border);
       background: var(--panel);
       color: var(--ui-muted);
-      font-size: 13px;
-      padding: 6px 12px;
+      font-size: 12.5px;
+      padding: 5px 11px;
       border-radius: 999px;
       cursor: pointer;
-      transition: all 0.15s ease;
     }
-    .cat-btn:hover { color: var(--ui-text); border-color: #46505a; }
     .cat-btn.active {
       color: var(--g2-accent);
       border-color: rgba(185, 245, 176, 0.55);
@@ -98,7 +120,7 @@
     .g2-screen {
       width: 576px;
       height: 288px;
-      padding: 18px 24px;
+      padding: 16px 24px;
       background: var(--g2-bg);
       color: var(--g2-text);
       border: 1px solid var(--g2-border);
@@ -108,7 +130,6 @@
       justify-content: space-between;
       cursor: pointer;
       user-select: none;
-      position: relative;
       overflow: hidden;
       touch-action: manipulation;
       box-shadow: inset 0 0 42px rgba(145, 255, 130, 0.03);
@@ -119,47 +140,16 @@
       align-items: center;
       font-size: 14px;
       color: var(--g2-muted);
-      letter-spacing: 0.03em;
+      border-bottom: 1px solid var(--g2-divider);
+      padding-bottom: 6px;
     }
     .g2-main {
       flex: 1;
-      min-height: 0;
-      overflow: hidden;
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 10px;
+      gap: 9px;
       padding: 6px 0;
-    }
-    .g2-stiff {
-      font-size: 14px;
-      color: var(--g2-muted);
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-    }
-    .g2-stiff .tag {
-      font-size: 11px;
-      letter-spacing: 0.08em;
-      text-transform: uppercase;
-      border: 1px solid #2d382d;
-      border-radius: 4px;
-      padding: 1px 5px;
-      flex-shrink: 0;
-    }
-    .g2-stiff .text { text-decoration: line-through; }
-    .g2-expression {
-      font-size: 28px;
-      font-weight: 650;
-      line-height: 1.25;
-      letter-spacing: -0.015em;
-      color: var(--g2-text);
-    }
-    .g2-expression.compare { font-size: 25px; }
-    .g2-nuance {
-      font-size: 16px;
-      line-height: 1.35;
-      color: var(--g2-sub);
     }
     .g2-footer {
       display: flex;
@@ -167,9 +157,63 @@
       align-items: center;
       font-size: 13px;
       color: var(--g2-muted);
-      border-top: 1px solid #1b241b;
-      padding-top: 7px;
+      border-top: 1px solid var(--g2-divider);
+      padding-top: 6px;
     }
+    .g2-heard {
+      font-size: 14px;
+      color: var(--g2-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-hint-primary {
+      font-size: 28px;
+      font-weight: 700;
+      line-height: 1.15;
+      color: var(--g2-accent);
+      overflow-wrap: anywhere;
+      max-width: 100%;
+    }
+    .g2-hint-primary .cont { padding-left: 18px; }
+    .g2-hint-secondary {
+      font-size: 25px;
+      font-weight: 500;
+      line-height: 1.15;
+      color: var(--g2-sub);
+      padding-left: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-nuance {
+      font-size: 16px;
+      line-height: 1.25;
+      color: var(--g2-sub);
+    }
+    .g2-nuance.indent {
+      padding-left: 18px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .g2-nuance.bright { color: var(--g2-text); }
+    .g2-nuance.muted { color: var(--g2-muted); }
+    .g2-stiff {
+      font-size: 14px;
+      color: var(--g2-muted);
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+    .g2-stiff .text { text-decoration: line-through; }
+    .g2-expression {
+      font-size: 28px;
+      font-weight: 650;
+      line-height: 1.24;
+      color: var(--g2-text);
+    }
+    .g2-expression.compare { font-size: 24px; }
     .g2-standby {
       height: 100%;
       display: flex;
@@ -178,7 +222,6 @@
       justify-content: center;
       gap: 8px;
       color: var(--g2-muted);
-      text-align: center;
     }
     .controls {
       display: flex;
@@ -192,7 +235,7 @@
       background: var(--panel);
       color: var(--ui-text);
       font-size: 13px;
-      padding: 8px 14px;
+      padding: 8px 13px;
       border-radius: 10px;
       cursor: pointer;
     }
@@ -201,23 +244,39 @@
       border-color: rgba(185, 245, 176, 0.45);
       color: var(--g2-accent);
     }
-    .detail-card {
+    .panel {
       width: 100%;
       background: var(--panel);
       border: 1px solid var(--panel-border);
       border-radius: 14px;
-      padding: 14px 18px;
+      padding: 14px 16px;
+      font-size: 13px;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    .input-row input {
+      flex: 1;
+      background: #101316;
+      border: 1px solid #30373f;
+      border-radius: 8px;
+      padding: 8px 12px;
+      color: var(--ui-text);
+      font-size: 13px;
+    }
+    .detail-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
       gap: 12px;
-      font-size: 13px;
     }
     .detail-label {
       font-size: 11px;
       color: var(--ui-muted);
       margin-bottom: 4px;
-      letter-spacing: 0.03em;
     }
+    .hidden { display: none !important; }
     .hint-bar {
       font-size: 12px;
       color: var(--ui-muted);
@@ -228,34 +287,51 @@
 <body>
   <div class="shell">
     <div class="top-meta">
-      <h1>Even G2 직장 스몰토크 플래시카드</h1>
-      <span class="spec-badge">576 × 288 · Monochrome · 50 Cards</span>
+      <h1>Even G2 직장 스몰토크</h1>
+      <span class="spec-badge">576 × 288 · Phase 2 · SDK 0.0.16 · Mock Demo</span>
+    </div>
+
+    <div class="mode-switch" role="tablist" aria-label="앱 모드 선택">
+      <button class="mode-btn active" id="modeFlashcardBtn" type="button" role="tab">플래시카드 (50)</button>
+      <button class="mode-btn" id="modeWingmanBtn" type="button" role="tab">실시간 힌트 · Wingman (Mock STT)</button>
     </div>
 
     <div class="categories" id="categoryBar"></div>
 
     <div class="g2-frame">
-      <section
-        class="g2-screen"
-        id="g2Screen"
-        role="button"
-        tabindex="0"
-        aria-label="Even G2 576x288 flashcard display"
-      ></section>
+      <section class="g2-screen" id="g2Screen" role="button" tabindex="0" aria-label="Even G2 576x288 display"></section>
     </div>
 
-    <div class="controls">
+    <div class="controls" id="flashcardControls">
       <button class="ctrl-btn" id="prevBtn" type="button">← 이전 카드</button>
-      <button class="ctrl-btn primary" id="nextBtn" type="button">Single Tap · 다음 카드 →</button>
+      <button class="ctrl-btn primary" id="nextBtn" type="button">탭 · 다음 카드 →</button>
       <button class="ctrl-btn" id="compareBtn" type="button">비교 모드 (C)</button>
       <button class="ctrl-btn" id="nuanceBtn" type="button">뉘앙스 숨기기 (N)</button>
-      <button class="ctrl-btn" id="closeBtn" type="button">Double Tap · 닫기 (Esc)</button>
+      <button class="ctrl-btn" id="closeBtn" type="button">더블탭 · 닫기 (Esc)</button>
     </div>
 
-    <div class="detail-card" id="detailCard"></div>
+    <div class="controls hidden" id="wingmanControls">
+      <button class="ctrl-btn primary" id="mockPlayBtn" type="button">Mock 시나리오 재생</button>
+      <button class="ctrl-btn" id="mockNextBtn" type="button">다음 발화 테스트</button>
+      <button class="ctrl-btn" id="nextHintBtn" type="button">탭 · 다음 힌트 세트</button>
+      <button class="ctrl-btn" id="wingmanCloseBtn" type="button">더블탭 · 닫기 (Esc)</button>
+    </div>
+
+    <div class="panel" id="detailPanel"></div>
+
+    <div class="panel hidden" id="wingmanPanel">
+      <div class="detail-label">Mock STT 직접 발화 테스트 (API 키 불필요 · en/ko 코드스위칭 지원)</div>
+      <div class="input-row">
+        <input id="customUtterance" type="text" placeholder="예: How was your weekend? 또는 오늘 점심 Any lunch plans?" />
+        <button class="ctrl-btn primary" id="sendUtteranceBtn" type="button">힌트 추천</button>
+      </div>
+      <div style="margin-top:10px;font-size:12px;color:var(--ui-muted);" id="byokStatus">
+        <b>Standalone Mock 데모</b>입니다(외부 네트워크·API 키 없음 · 브라우저에서 파일로 바로 열림). 실시간 Soniox STT·BYOK 엔진은 <code>src/</code> TypeScript 라이브러리를 사용하세요. 외부 LLM BYOK를 연결하면 들린 상대 발화가 해당 제공자 서버로 전송됩니다.
+      </div>
+    </div>
 
     <div class="hint-bar">
-      단축키: 클릭 / Space / → 다음 카드 · ← 이전 카드 · 더블클릭 / Esc 닫기·복귀 · C 비교 토글 · N 뉘앙스 토글 · API 키 미포함(BYOK)
+      280ms 더블탭 디바운스 · 10px 초과 드래그 무시 · 단축키: Space/→ 다음 · Esc 닫기/복귀 · C 비교 · N 뉘앙스
     </div>
   </div>
 
@@ -849,21 +925,174 @@
     }
   ]
 };
+    const DOUBLE_TAP_DEBOUNCE_MS = 280;
+    const DRAG_IGNORE_PX = 10;
 
-    const state = {
-      category: "all",
-      index: 0,
-      isClosed: false,
-      showNuance: true,
-      mode: "natural",
+    const MOCK_SCENARIOS = [
+      "How was your weekend?",
+      "Want to grab a quick coffee before the meeting?",
+      "오늘 점심 Any lunch plans today?",
+      "Looks like you have a really busy week with the project.",
+      "Thanks for jumping on that presentation so quickly!",
+      "Pretty chilly weather this morning, huh?",
+      "I have to hop onto my next call soon—talk later!",
+    ];
+
+    // Mirrors src/core/wingman-engine.ts KEYWORD_RULES (word-boundary matching,
+    // negation guard, minimum score threshold, category-consistent pairs).
+    const KEYWORD_RULES = [
+      {
+        keywords: ["weekend", "saturday", "sunday", "holiday", "주말", "휴일"],
+        category: "weekend-hobby",
+        categoryLabelKo: "안부/주말",
+        priorityPairs: [
+          [
+            { expression: "Pretty good, thanks! How about you?", koreanNuance: "좋았어요, 고마워요! 너는?", category: "weekend-hobby", categoryLabelKo: "안부/주말" },
+            { expression: "It was nice and relaxing. Yours?", koreanNuance: "편안하게 보냈어요. 너는?", category: "weekend-hobby", categoryLabelKo: "안부/주말" },
+          ],
+          [
+            { expression: "Kept it low-key—just rested up.", koreanNuance: "무리 없이 집에서 푹 쉬었어요.", category: "weekend-hobby", categoryLabelKo: "안부/주말" },
+            { expression: "Get up to anything fun?", koreanNuance: "재밌는 거 했어요?", category: "weekend-hobby", categoryLabelKo: "안부/주말" },
+          ],
+        ],
+      },
+      {
+        keywords: ["coffee", "cafe", "espresso", "tea", "latte", "커피", "카페"],
+        category: "lunch-coffee",
+        categoryLabelKo: "점심·커피",
+        priorityPairs: [
+          [
+            { expression: "Count me in! Give me two minutes.", koreanNuance: "저도 갈래요! 2분만 주세요.", category: "lunch-coffee", categoryLabelKo: "점심·커피" },
+            { expression: "Oh yes, I could really use a boost.", koreanNuance: "좋죠, 딱 카페인 필요했어요.", category: "lunch-coffee", categoryLabelKo: "점심·커피" },
+          ],
+        ],
+      },
+      {
+        keywords: ["lunch", "eat", "food", "hungry", "restaurant", "점심", "식사"],
+        category: "lunch-coffee",
+        categoryLabelKo: "점심·커피",
+        priorityPairs: [
+          [
+            { expression: "Nothing locked in yet. Any ideas?", koreanNuance: "아직 정한 거 없어요. 생각난 곳 있어요?", category: "lunch-coffee", categoryLabelKo: "점심·커피" },
+            { expression: "I'm down for whatever sounds good.", koreanNuance: "맛있는 거면 뭐든 좋아요.", category: "lunch-coffee", categoryLabelKo: "점심·커피" },
+          ],
+        ],
+      },
+      {
+        keywords: ["busy", "project", "deadline", "meeting", "work", "packed", "프로젝트", "바쁨", "회의"],
+        category: "monday-checkin",
+        categoryLabelKo: "월요일·안부",
+        priorityPairs: [
+          [
+            { expression: "Yeah, it's been nonstop today!", koreanNuance: "네, 오늘 정신없이 바쁘네요!", category: "monday-checkin", categoryLabelKo: "월요일·안부" },
+            { expression: "One step at a time—we'll get through.", koreanNuance: "하나씩 하다 보면 끝나겠죠.", category: "monday-checkin", categoryLabelKo: "월요일·안부" },
+          ],
+        ],
+      },
+      {
+        keywords: ["weather", "cold", "chilly", "hot", "rain", "snow", "warm", "날씨", "추워"],
+        category: "monday-checkin",
+        categoryLabelKo: "월요일·안부",
+        priorityPairs: [
+          [
+            { expression: "Right? Glad I grabbed an extra layer.", koreanNuance: "그러게요, 겉옷 챙겨 오길 잘했어요.", category: "monday-checkin", categoryLabelKo: "월요일·안부" },
+            { expression: "Brisk one out there today, huh?", koreanNuance: "오늘 공기 꽤 쌀쌀하네요.", category: "monday-checkin", categoryLabelKo: "월요일·안부" },
+          ],
+        ],
+      },
+      {
+        keywords: ["thanks", "thank", "appreciate", "presentation", "great", "good job", "고마", "감사", "발표"],
+        category: "compliments-reactions",
+        categoryLabelKo: "칭찬·리액션",
+        priorityPairs: [
+          [
+            { expression: "Anytime—happy to help!", koreanNuance: "언제든요, 도움이 돼서 다행이에요!", category: "compliments-reactions", categoryLabelKo: "칭찬·리액션" },
+            { expression: "Thanks! That means a lot.", koreanNuance: "고마워요, 그렇게 말해줘서 든든하네요.", category: "compliments-reactions", categoryLabelKo: "칭찬·리액션" },
+          ],
+        ],
+      },
+      {
+        keywords: ["later", "bye", "call", "hop", "go now", "see you", "끝", "마무리", "이따"],
+        category: "wrapping-up",
+        categoryLabelKo: "대화 마무리",
+        priorityPairs: [
+          [
+            { expression: "No worries—catch you later!", koreanNuance: "괜찮아요, 이따 다시 얘기해요!", category: "wrapping-up", categoryLabelKo: "대화 마무리" },
+            { expression: "Always good catching up. Talk soon!", koreanNuance: "얘기 즐거웠어요, 곧 또 봐요!", category: "wrapping-up", categoryLabelKo: "대화 마무리" },
+          ],
+        ],
+      },
+    ];
+
+    const CATEGORY_LABELS = {
+      "monday-checkin": "월요일·안부",
+      "lunch-coffee": "점심·커피",
+      "weekend-hobby": "주말·취미",
+      "compliments-reactions": "칭찬·리액션",
+      "wrapping-up": "대화 마무리",
     };
 
-    const categoryBar = document.getElementById("categoryBar");
+    const CATEGORY_SCORE_BONUS = 3;
+    const TOKEN_SCORE = 2;
+    const MIN_LOCAL_SCORE = 3;
+
+    const NEGATION_PATTERN = /\b(?:don(?:'|’)?t|do not|doesn(?:'|’)?t|does not|didn(?:'|’)?t|did not)\s+(?:want|need|like|feel like)\b|\bnot\s+interested\b|\bno\s+(?:thanks|thank you)\b/i;
+
+    const STOPWORDS = new Set([
+      "the", "a", "an", "is", "are", "am", "was", "were", "be", "been", "being",
+      "to", "of", "and", "or", "in", "on", "at", "for", "with", "it", "its",
+      "this", "that", "these", "those", "i", "me", "my", "you", "your", "we",
+      "our", "they", "their", "he", "she", "him", "her", "do", "does", "did",
+      "have", "has", "had", "will", "would", "can", "could", "should", "just",
+      "so", "but", "if", "then", "than", "as", "by", "from", "about", "not",
+      "no", "yeah", "oh", "ok", "okay", "really", "very", "too", "much", "any",
+      "some", "what", "how", "when", "where", "who", "why", "up", "out", "get",
+      "got", "go", "going", "gonna", "want", "wanna", "lets", "let", "im", "ive",
+      "youre", "dont", "cant", "didnt", "doesnt", "isnt", "wasnt", "werent",
+      "havent", "hasnt", "hadnt", "wouldnt", "couldnt", "shouldnt", "won",
+      "t", "s", "d", "ll", "re", "ve", "m", "don", "doesn", "didn", "isn",
+      "aren", "wasn", "weren",
+    ]);
+
+    const FALLBACK_SET = {
+      category: "monday-checkin",
+      categoryLabelKo: CATEGORY_LABELS["monday-checkin"],
+      items: [
+        { expression: "Pretty steady so far. How about you?", koreanNuance: "꽤 무난해요. 그쪽은 어때요?", category: "monday-checkin", categoryLabelKo: CATEGORY_LABELS["monday-checkin"] },
+        { expression: "Not bad at all—how's your day going?", koreanNuance: "나쁘지 않아요, 오늘 하루는 어때요?", category: "monday-checkin", categoryLabelKo: CATEGORY_LABELS["monday-checkin"] },
+      ],
+      source: "LOCAL",
+    };
+
+    const state = {
+      appMode: "flashcard", // "flashcard" | "wingman"
+      category: "all",
+      cardIndex: 0,
+      isClosed: false,
+      showNuance: true,
+      flashMode: "natural",
+      // Wingman state
+      mockIdx: 0,
+      mockTimer: null,
+      heardText: MOCK_SCENARIOS[0],
+      hintSets: [],
+      hintSetIndex: 0,
+    };
+
     const g2Screen = document.getElementById("g2Screen");
-    const detailCard = document.getElementById("detailCard");
+    const categoryBar = document.getElementById("categoryBar");
+    const flashcardControls = document.getElementById("flashcardControls");
+    const wingmanControls = document.getElementById("wingmanControls");
+    const detailPanel = document.getElementById("detailPanel");
+    const wingmanPanel = document.getElementById("wingmanPanel");
+    const modeFlashcardBtn = document.getElementById("modeFlashcardBtn");
+    const modeWingmanBtn = document.getElementById("modeWingmanBtn");
     const compareBtn = document.getElementById("compareBtn");
     const nuanceBtn = document.getElementById("nuanceBtn");
     const closeBtn = document.getElementById("closeBtn");
+    const wingmanCloseBtn = document.getElementById("wingmanCloseBtn");
+    const mockPlayBtn = document.getElementById("mockPlayBtn");
+    const customUtterance = document.getElementById("customUtterance");
 
     function escapeHtml(raw) {
       return String(raw)
@@ -872,6 +1101,21 @@
         .replace(/>/g, "&gt;")
         .replace(/"/g, "&quot;")
         .replace(/'/g, "&#39;");
+    }
+
+    function summarize(text, maxChars = 34) {
+      const clean = String(text).replace(/\s+/g, " ").trim();
+      if (clean.length <= maxChars) return clean;
+      return clean.slice(0, maxChars - 1).trimEnd() + "…";
+    }
+
+    function extractEnglishCore(text) {
+      const hasKo = /[ㄱ-ㅎㅏ-ㅣ가-힣]/.test(text);
+      const hasEn = /[A-Za-z]/.test(text);
+      if (hasKo && hasEn) {
+        return text.replace(/[ㄱ-ㅎㅏ-ㅣ가-힣]+/g, " ").replace(/\s+/g, " ").trim() || text;
+      }
+      return text;
     }
 
     function wrapForG2(text, maxChars = 34, maxLines = 2) {
@@ -901,6 +1145,130 @@
       return lines;
     }
 
+    function escapeRegExp(raw) {
+      return raw.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }
+
+    // Word-boundary matching for ASCII keywords/tokens; substring matching for
+    // agglutinative Korean keywords.
+    function keywordMatches(textLower, keyword) {
+      const kw = String(keyword).toLowerCase();
+      if (/^[a-z0-9\s]+$/.test(kw)) {
+        return new RegExp("\\b" + escapeRegExp(kw) + "\\b", "i").test(textLower);
+      }
+      return textLower.includes(kw);
+    }
+
+    function findMatchedRule(textLower) {
+      let bestRule = null;
+      let bestHits = 0;
+      for (const rule of KEYWORD_RULES) {
+        let hits = 0;
+        for (const keyword of rule.keywords) {
+          if (keywordMatches(textLower, keyword)) hits += 1;
+        }
+        if (hits > bestHits) {
+          bestRule = rule;
+          bestHits = hits;
+        }
+      }
+      return bestRule;
+    }
+
+    function queryTokens(normalized) {
+      return normalized
+        .replace(/[^a-z0-9가-힣\s]/g, " ")
+        .split(/\s+/)
+        .filter((token) => token.length >= 2 && !STOPWORDS.has(token));
+    }
+
+    function buildHintSets(utterance) {
+      const normalized = utterance.toLowerCase();
+      const negated = NEGATION_PATTERN.test(normalized);
+      const matchedRule = negated ? null : findMatchedRule(normalized);
+      const sets = [];
+      if (matchedRule) {
+        for (const pair of matchedRule.priorityPairs) {
+          sets.push({
+            category: matchedRule.category,
+            categoryLabelKo: matchedRule.categoryLabelKo,
+            items: pair,
+            source: "LOCAL",
+          });
+        }
+      }
+      const tokens = queryTokens(normalized);
+      const scored = DATASET.expressions
+        .map((expr) => {
+          const hay = (expr.naturalExpression + " " + expr.stiffExpression + " " + expr.situation + " " + expr.followUp).toLowerCase();
+          let score = 0;
+          if (matchedRule && expr.category === matchedRule.category) score += CATEGORY_SCORE_BONUS;
+          for (const token of tokens) if (keywordMatches(hay, token)) score += TOKEN_SCORE;
+          return { expr, score };
+        })
+        .filter((entry) => entry.score >= MIN_LOCAL_SCORE);
+
+      // Group by category so both items in a returned pair share the same category/label.
+      const groups = new Map();
+      for (const entry of scored) {
+        const bucket = groups.get(entry.expr.category);
+        if (bucket) bucket.push(entry);
+        else groups.set(entry.expr.category, [entry]);
+      }
+      let bestGroup = null;
+      let bestTop = 0;
+      let bestSecond = 0;
+      for (const bucket of groups.values()) {
+        if (bucket.length < 2) continue;
+        bucket.sort((a, b) => b.score - a.score);
+        const top = bucket[0].score;
+        const second = bucket[1].score;
+        if (bestGroup === null || top > bestTop || (top === bestTop && second > bestSecond)) {
+          bestGroup = bucket;
+          bestTop = top;
+          bestSecond = second;
+        }
+      }
+      if (bestGroup) {
+        const first = bestGroup[0].expr;
+        const second = bestGroup[1].expr;
+        sets.push({
+          category: first.category,
+          categoryLabelKo: first.categoryLabelKo,
+          items: [
+            { expression: first.naturalExpression, koreanNuance: first.koreanNuance, category: first.category, categoryLabelKo: first.categoryLabelKo },
+            { expression: second.naturalExpression, koreanNuance: second.koreanNuance, category: second.category, categoryLabelKo: second.categoryLabelKo },
+          ],
+          source: "LOCAL",
+        });
+      }
+      if (sets.length === 0) {
+        sets.push({
+          category: FALLBACK_SET.category,
+          categoryLabelKo: FALLBACK_SET.categoryLabelKo,
+          items: FALLBACK_SET.items.map((item) => ({ ...item })),
+          source: FALLBACK_SET.source,
+        });
+      }
+      return sets;
+    }
+
+    function applyUtterance(text) {
+      state.heardText = text.trim() || MOCK_SCENARIOS[0];
+      state.hintSets = buildHintSets(state.heardText);
+      state.hintSetIndex = 0;
+      state.isClosed = false;
+      render();
+    }
+
+    function stopMockAuto() {
+      if (state.mockTimer) {
+        clearInterval(state.mockTimer);
+        state.mockTimer = null;
+      }
+      mockPlayBtn.textContent = "Mock 시나리오 재생";
+    }
+
     function getFiltered() {
       if (state.category === "all") return DATASET.expressions;
       return DATASET.expressions.filter((item) => item.category === state.category);
@@ -917,7 +1285,7 @@
       categoryBar.querySelectorAll(".cat-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
           state.category = btn.getAttribute("data-cat");
-          state.index = 0;
+          state.cardIndex = 0;
           state.isClosed = false;
           render();
         });
@@ -925,163 +1293,312 @@
     }
 
     function render() {
-      renderCategories();
-      const list = getFiltered();
-      const card = list[state.index] || null;
-
-      compareBtn.textContent = state.mode === "compare" ? "집중 모드 (C)" : "비교 모드 (C)";
-      nuanceBtn.textContent = state.showNuance ? "뉘앙스 숨기기 (N)" : "뉘앙스 보기 (N)";
-      closeBtn.textContent = state.isClosed ? "Double Tap · 복귀 (Esc)" : "Double Tap · 닫기 (Esc)";
+      const isFlash = state.appMode === "flashcard";
+      modeFlashcardBtn.classList.toggle("active", isFlash);
+      modeWingmanBtn.classList.toggle("active", !isFlash);
+      categoryBar.classList.toggle("hidden", !isFlash);
+      flashcardControls.classList.toggle("hidden", !isFlash);
+      detailPanel.classList.toggle("hidden", !isFlash);
+      wingmanControls.classList.toggle("hidden", isFlash);
+      wingmanPanel.classList.toggle("hidden", isFlash);
 
       if (state.isClosed) {
         g2Screen.innerHTML = `
           <div class="g2-standby">
-            <div style="font-size:16px;letter-spacing:0.08em;">STANDBY · CLOSED</div>
-            <div style="font-size:13px;">Tap once or double-tap to resume</div>
+            <div style="font-size:15px;letter-spacing:0.06em;">STANDBY · CLOSED</div>
+            <div style="font-size:13px;">탭 또는 더블탭으로 다시 열기</div>
           </div>
         `;
-        detailCard.innerHTML = `<div><div class="detail-label">상태</div>대기 모드입니다. 안경 터치(클릭/Esc)로 플래시카드를 다시 열 수 있습니다.</div>`;
+        closeBtn.textContent = "더블탭 · 복귀 (Esc)";
+        wingmanCloseBtn.textContent = "더블탭 · 복귀 (Esc)";
         return;
       }
 
-      if (!card) return;
+      closeBtn.textContent = "더블탭 · 닫기 (Esc)";
+      wingmanCloseBtn.textContent = "더블탭 · 닫기 (Esc)";
 
-      const lines = wrapForG2(card.naturalExpression);
-      const exprHtml = lines.map((line) => `<div>${escapeHtml(line)}</div>`).join("");
-      const stiffHtml = state.mode === "compare"
-        ? `<div class="g2-stiff"><span class="tag">Stiff</span><span class="text">${escapeHtml(card.stiffExpression)}</span></div>`
-        : "";
-      const nuanceHtml = state.showNuance
-        ? `<div class="g2-nuance">${escapeHtml(card.koreanNuance)}</div>`
-        : "";
-
-      g2Screen.innerHTML = `
-        <header class="g2-header">
-          <span>${escapeHtml(card.categoryLabelKo)} · ${card.level}</span>
-          <span>${state.index + 1} / ${list.length}</span>
-        </header>
-        <main class="g2-main">
-          ${stiffHtml}
-          <div class="g2-expression ${state.mode === "compare" ? "compare" : ""}">${exprHtml}</div>
-          ${nuanceHtml}
-        </main>
-        <footer class="g2-footer">
-          <span>Tap: next · Dbl-tap: close</span>
-          <span>${state.mode === "compare" ? "COMPARE" : "FOCUS"}</span>
-        </footer>
-      `;
-
-      detailCard.innerHTML = `
-        <div>
-          <div class="detail-label">딱딱한 표현 (Before)</div>
-          <div>${escapeHtml(card.stiffExpression)}</div>
-        </div>
-        <div>
-          <div class="detail-label">추천 상황</div>
-          <div>${escapeHtml(card.situation)}</div>
-        </div>
-        <div>
-          <div class="detail-label">이어 말하기 (Follow-up · [나] 내가 / [상대] 동료)</div>
-          <div>${escapeHtml(card.followUp)}</div>
-        </div>
-      `;
+      if (isFlash) {
+        renderCategories();
+        const list = getFiltered();
+        const card = list[state.cardIndex] || null;
+        if (!card) return;
+        compareBtn.textContent = state.flashMode === "compare" ? "집중 모드 (C)" : "비교 모드 (C)";
+        nuanceBtn.textContent = state.showNuance ? "뉘앙스 숨기기 (N)" : "뉘앙스 보기 (N)";
+        const exprHtml = wrapForG2(card.naturalExpression).map((l) => `<div>${escapeHtml(l)}</div>`).join("");
+        const stiffHtml = state.flashMode === "compare"
+          ? `<div class="g2-stiff"><span class="text">${escapeHtml(card.stiffExpression)}</span></div>`
+          : "";
+        const nuanceHtml = state.showNuance
+          ? `<div class="g2-nuance">${escapeHtml(card.koreanNuance)}</div>`
+          : "";
+        g2Screen.innerHTML = `
+          <header class="g2-header">
+            <span>${escapeHtml(card.categoryLabelKo)} · ${card.level}</span>
+            <span>${state.cardIndex + 1} / ${list.length}</span>
+          </header>
+          <main class="g2-main">
+            ${stiffHtml}
+            <div class="g2-expression ${state.flashMode === "compare" ? "compare" : ""}">${exprHtml}</div>
+            ${nuanceHtml}
+          </main>
+          <footer class="g2-footer">
+            <span>탭: 다음 · 더블탭: 닫기</span>
+            <span>${state.flashMode === "compare" ? "COMPARE" : "FOCUS"}</span>
+          </footer>
+        `;
+        detailPanel.innerHTML = `
+          <div class="detail-grid">
+            <div><div class="detail-label">딱딱한 표현 (Before)</div><div>${escapeHtml(card.stiffExpression)}</div></div>
+            <div><div class="detail-label">추천 상황</div><div>${escapeHtml(card.situation)}</div></div>
+            <div><div class="detail-label">이어 말하기 (Follow-up)</div><div>${escapeHtml(card.followUp)}</div></div>
+          </div>
+        `;
+      } else {
+        const total = state.hintSets.length;
+        const set = state.hintSets[state.hintSetIndex] || state.hintSets[0];
+        if (!set) return;
+        const [p, s] = set.items;
+        const primaryLines = wrapForG2(p.expression, 30, 2);
+        const primaryHtml = (primaryLines.length ? primaryLines : [p.expression])
+          .map((line, idx) => idx === 0
+            ? `<div>&gt; ${escapeHtml(line)}</div>`
+            : `<div class="cont">${escapeHtml(line)}</div>`)
+          .join("");
+        const secondaryText = wrapForG2(s.expression, 38, 1)[0] || s.expression;
+        g2Screen.innerHTML = `
+          <header class="g2-header">
+            <span>SMALL-TALK HINT · ${escapeHtml(set.categoryLabelKo)}</span>
+            <span>${state.hintSetIndex + 1} / ${total} [MOCK]</span>
+          </header>
+          <main class="g2-main">
+            <div class="g2-heard">"${escapeHtml(summarize(state.heardText, 34))}"</div>
+            <div>
+              <div class="g2-hint-primary">${primaryHtml}</div>
+              <div class="g2-nuance indent bright">${escapeHtml(summarize(p.koreanNuance, 28))}</div>
+            </div>
+            <div>
+              <div class="g2-hint-secondary">${escapeHtml(secondaryText)}</div>
+              <div class="g2-nuance indent muted">${escapeHtml(summarize(s.koreanNuance, 28))}</div>
+            </div>
+          </main>
+          <footer class="g2-footer">
+            <span>탭: 다음 힌트 · 더블탭: 닫기</span>
+            <span>${set.source}</span>
+          </footer>
+        `;
+      }
     }
 
-    function nextCard() {
-      const list = getFiltered();
+    function singleTapAction() {
       if (state.isClosed) {
         state.isClosed = false;
-      } else {
-        state.index = (state.index + 1) % list.length;
-      }
-      render();
-    }
-
-    function prevCard() {
-      const list = getFiltered();
-      state.isClosed = false;
-      state.index = (state.index - 1 + list.length) % list.length;
-      render();
-    }
-
-    // Tap / double-tap handling (mirrors src/ui/flashcard-view.ts):
-    // - A tap after a drag/scroll (>10px pointer movement) is ignored.
-    // - First tap waits 280ms; a second tap inside that window cancels it and
-    //   runs ONLY the double-tap toggle, so cards never advance before closing.
-    const SINGLE_TAP_DELAY_MS = 280;
-    const TAP_MOVE_TOLERANCE_PX = 10;
-    let singleTapTimer = null;
-    let pointerDown = null;
-    let pointerDragged = false;
-
-    g2Screen.addEventListener("pointerdown", (e) => {
-      pointerDown = { x: e.clientX, y: e.clientY };
-      pointerDragged = false;
-    });
-    g2Screen.addEventListener("pointermove", (e) => {
-      if (!pointerDown || pointerDragged) return;
-      const distance = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y);
-      if (distance > TAP_MOVE_TOLERANCE_PX) pointerDragged = true;
-    });
-    g2Screen.addEventListener("pointercancel", () => {
-      pointerDown = null;
-      pointerDragged = false;
-    });
-    g2Screen.addEventListener("click", (e) => {
-      const movedTooFar = pointerDown !== null &&
-        Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > TAP_MOVE_TOLERANCE_PX;
-      const wasDrag = pointerDragged || movedTooFar;
-      pointerDown = null;
-      pointerDragged = false;
-      if (wasDrag) return;
-
-      if (singleTapTimer) {
-        clearTimeout(singleTapTimer);
-        singleTapTimer = null;
-        state.isClosed = !state.isClosed;
         render();
         return;
       }
-      singleTapTimer = setTimeout(() => {
-        singleTapTimer = null;
-        nextCard();
-      }, SINGLE_TAP_DELAY_MS);
-    });
-    g2Screen.addEventListener("dblclick", (e) => e.preventDefault());
+      if (state.appMode === "flashcard") {
+        const list = getFiltered();
+        state.cardIndex = (state.cardIndex + 1) % list.length;
+      } else if (state.hintSets.length > 0) {
+        state.hintSetIndex = (state.hintSetIndex + 1) % state.hintSets.length;
+      }
+      render();
+    }
 
-    document.getElementById("prevBtn").addEventListener("click", prevCard);
-    document.getElementById("nextBtn").addEventListener("click", nextCard);
+    function doubleTapAction() {
+      state.isClosed = !state.isClosed;
+      render();
+    }
+
+    // Mirrors src/ui/tap-gesture.ts: manual timestamp/timer double-tap detection.
+    // A single tap waits 280ms; a second tap within 280ms cancels the pending
+    // timer and fires onDoubleTap ONLY. Pointer drags >10px are ignored and
+    // native dblclick is only preventDefault()-ed.
+    function attachManualTapGesture(target, options) {
+      const doubleTapMs = options.doubleTapMs ?? DOUBLE_TAP_DEBOUNCE_MS;
+      const dragIgnorePx = options.dragIgnorePx ?? DRAG_IGNORE_PX;
+      let downPoint = null;
+      let pointerActive = false;
+      let pointerDragged = false;
+      let pendingSingleTimer = null;
+      let lastTapMs = 0;
+      let disposed = false;
+
+      function readPoint(event) {
+        if (typeof event.clientX !== "number" || typeof event.clientY !== "number") return null;
+        return { x: event.clientX, y: event.clientY };
+      }
+      function clearPendingSingle() {
+        if (pendingSingleTimer !== null) {
+          clearTimeout(pendingSingleTimer);
+          pendingSingleTimer = null;
+        }
+      }
+      function onPointerDown(event) {
+        const point = readPoint(event);
+        downPoint = point;
+        pointerActive = point !== null;
+        pointerDragged = false;
+      }
+      function onPointerMove(event) {
+        if (!pointerActive || !downPoint) return;
+        const point = readPoint(event);
+        if (!point) return;
+        if (Math.hypot(point.x - downPoint.x, point.y - downPoint.y) > dragIgnorePx) {
+          pointerDragged = true;
+        }
+      }
+      function onPointerUp(event) {
+        if (!pointerActive) return;
+        const point = readPoint(event);
+        if (downPoint && point && Math.hypot(point.x - downPoint.x, point.y - downPoint.y) > dragIgnorePx) {
+          pointerDragged = true;
+        }
+        pointerActive = false;
+      }
+      function onPointerCancel() {
+        pointerActive = false;
+        pointerDragged = true;
+        downPoint = null;
+      }
+      function onClick(event) {
+        if (disposed) return;
+        const point = readPoint(event);
+        const movedTooFar = downPoint !== null && point !== null &&
+          Math.hypot(point.x - downPoint.x, point.y - downPoint.y) > dragIgnorePx;
+        const wasDrag = pointerDragged || movedTooFar;
+        downPoint = null;
+        pointerDragged = false;
+        pointerActive = false;
+        if (wasDrag) return;
+
+        const now = Date.now();
+        if (pendingSingleTimer !== null && now - lastTapMs <= doubleTapMs) {
+          clearPendingSingle();
+          lastTapMs = 0;
+          options.onDoubleTap();
+          return;
+        }
+        clearPendingSingle();
+        lastTapMs = now;
+        pendingSingleTimer = setTimeout(() => {
+          pendingSingleTimer = null;
+          lastTapMs = 0;
+          if (!disposed) options.onSingleTap();
+        }, doubleTapMs);
+      }
+      function onNativeDoubleClick(event) {
+        // Native dblclick is ignored: the manual two-click detector is the
+        // single source of truth.
+        event.preventDefault();
+      }
+
+      target.addEventListener("pointerdown", onPointerDown);
+      target.addEventListener("pointermove", onPointerMove);
+      target.addEventListener("pointerup", onPointerUp);
+      target.addEventListener("pointercancel", onPointerCancel);
+      target.addEventListener("click", onClick);
+      target.addEventListener("dblclick", onNativeDoubleClick);
+
+      return {
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          clearPendingSingle();
+          lastTapMs = 0;
+          downPoint = null;
+          pointerActive = false;
+          pointerDragged = false;
+          target.removeEventListener("pointerdown", onPointerDown);
+          target.removeEventListener("pointermove", onPointerMove);
+          target.removeEventListener("pointerup", onPointerUp);
+          target.removeEventListener("pointercancel", onPointerCancel);
+          target.removeEventListener("click", onClick);
+          target.removeEventListener("dblclick", onNativeDoubleClick);
+        },
+      };
+    }
+
+    attachManualTapGesture(g2Screen, {
+      onSingleTap: singleTapAction,
+      onDoubleTap: doubleTapAction,
+    });
+
+    modeFlashcardBtn.addEventListener("click", () => {
+      stopMockAuto();
+      state.appMode = "flashcard";
+      state.isClosed = false;
+      render();
+    });
+    modeWingmanBtn.addEventListener("click", () => {
+      state.appMode = "wingman";
+      state.isClosed = false;
+      if (state.hintSets.length === 0) applyUtterance(state.heardText);
+      else render();
+    });
+
+    document.getElementById("prevBtn").addEventListener("click", () => {
+      const list = getFiltered();
+      state.isClosed = false;
+      state.cardIndex = (state.cardIndex - 1 + list.length) % list.length;
+      render();
+    });
+    document.getElementById("nextBtn").addEventListener("click", singleTapAction);
+    document.getElementById("nextHintBtn").addEventListener("click", singleTapAction);
     compareBtn.addEventListener("click", () => {
-      state.mode = state.mode === "natural" ? "compare" : "natural";
+      state.flashMode = state.flashMode === "natural" ? "compare" : "natural";
       render();
     });
     nuanceBtn.addEventListener("click", () => {
       state.showNuance = !state.showNuance;
       render();
     });
-    closeBtn.addEventListener("click", () => {
-      state.isClosed = !state.isClosed;
-      render();
+    closeBtn.addEventListener("click", doubleTapAction);
+    wingmanCloseBtn.addEventListener("click", doubleTapAction);
+
+    document.getElementById("mockNextBtn").addEventListener("click", () => {
+      state.mockIdx = (state.mockIdx + 1) % MOCK_SCENARIOS.length;
+      applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+    });
+    mockPlayBtn.addEventListener("click", () => {
+      if (state.mockTimer) { stopMockAuto(); return; }
+      mockPlayBtn.textContent = "Mock 재생 중지";
+      applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+      state.mockTimer = setInterval(() => {
+        state.mockIdx = (state.mockIdx + 1) % MOCK_SCENARIOS.length;
+        applyUtterance(MOCK_SCENARIOS[state.mockIdx]);
+      }, 3500);
+    });
+    document.getElementById("sendUtteranceBtn").addEventListener("click", () => {
+      stopMockAuto();
+      applyUtterance(customUtterance.value);
+    });
+    customUtterance.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        stopMockAuto();
+        applyUtterance(customUtterance.value);
+      }
     });
 
     document.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowRight" || e.key === " ") {
-        e.preventDefault();
-        nextCard();
-      } else if (e.key === "ArrowLeft") {
-        prevCard();
-      } else if (e.key === "Escape") {
-        state.isClosed = !state.isClosed;
+      if (document.activeElement === customUtterance) return;
+      if (e.key === "ArrowRight" || e.key === " ") { e.preventDefault(); singleTapAction(); }
+      else if (e.key === "ArrowLeft" && state.appMode === "flashcard") {
+        const list = getFiltered();
+        state.cardIndex = (state.cardIndex - 1 + list.length) % list.length;
         render();
-      } else if (e.key.toLowerCase() === "c") {
-        state.mode = state.mode === "natural" ? "compare" : "natural";
+      }
+      else if (e.key === "Escape") doubleTapAction();
+      else if (e.key.toLowerCase() === "c" && state.appMode === "flashcard") {
+        state.flashMode = state.flashMode === "natural" ? "compare" : "natural";
         render();
-      } else if (e.key.toLowerCase() === "n") {
+      }
+      else if (e.key.toLowerCase() === "n" && state.appMode === "flashcard") {
         state.showNuance = !state.showNuance;
         render();
       }
     });
 
+    state.hintSets = buildHintSets(state.heardText);
     render();
   </script>
 </body>
