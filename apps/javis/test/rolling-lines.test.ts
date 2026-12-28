@@ -123,52 +123,59 @@ test('updatePairRollingLines: interim original + translation update -> both line
   ]);
 });
 
-test('updatePairRollingLines: translation absent -> gracefully falls back to updateRollingLines', () => {
+test('updatePairRollingLines: original without translation keeps original on TOP and shows 번역 중… on BOTTOM (never flips)', () => {
   const current: RollingLine[] = [
     { text: 'first final', tone: 'final' },
     { text: 'second final', tone: 'final' },
+  ];
+  const pending = [
+    { text: 'Gemini 키 필요', tone: 'interim' },
+    { text: '번역 중…', tone: 'interim' },
   ];
 
   // Monolingual final update (e.g. guidance / English-only stream).
   assert.deepEqual(
     updatePairRollingLines(current, { original: 'Gemini 키 필요', isFinal: true }),
-    updateRollingLines(current, { text: 'Gemini 키 필요', isFinal: true })
+    pending
   );
 
   // Monolingual interim update.
   assert.deepEqual(
     updatePairRollingLines(current, { original: 'mono interim', isFinal: false }),
-    updateRollingLines(current, { text: 'mono interim', isFinal: false })
+    [
+      { text: 'mono interim', tone: 'interim' },
+      { text: '번역 중…', tone: 'interim' },
+    ]
   );
 
   // Blank translation counts as absent.
   assert.deepEqual(
     updatePairRollingLines(current, { original: 'mono final', translation: '   ', isFinal: true }),
-    updateRollingLines(current, { text: 'mono final', isFinal: true })
+    [
+      { text: 'mono final', tone: 'interim' },
+      { text: '번역 중…', tone: 'interim' },
+    ]
   );
 
   // From an empty buffer the fallback still renders the text (never blank).
   assert.deepEqual(
     updatePairRollingLines([], { original: 'Gemini 키 필요', isFinal: true }),
-    [
-      { text: '', tone: 'final' },
-      { text: 'Gemini 키 필요', tone: 'final' },
-    ]
+    pending
   );
 
-  // Original-only interim frame (translation not yet arrived) keeps the last
-  // finalized line and shows the new original as interim without blanking.
+  // v0.1.3: an original-only interim frame for a NEW utterance must NEVER push
+  // the old Korean translation up to line 0 above the new English original.
   const pair: RollingLine[] = [
     { text: 'Good morning', tone: 'interim' },
     { text: '좋은 아침입니다', tone: 'final' },
   ];
-  assert.deepEqual(
-    updatePairRollingLines(pair, { original: 'How are you', isFinal: false }),
-    [
-      { text: '좋은 아침입니다', tone: 'final' },
-      { text: 'How are you', tone: 'interim' },
-    ]
-  );
+  const next = updatePairRollingLines(pair, { original: 'How are you', isFinal: false });
+  assert.deepEqual(next, [
+    { text: 'How are you', tone: 'interim' },
+    { text: '번역 중…', tone: 'interim' },
+  ]);
+  assert.equal(next[0].text.includes('좋은'), false, 'old translation must never sit on top');
+  assert.equal(next[1].text.includes('How are you'), false, 'new original must never sit on bottom');
 });
 
 test('updatePairRollingLines: empty update preserves the previous finalized pair', () => {

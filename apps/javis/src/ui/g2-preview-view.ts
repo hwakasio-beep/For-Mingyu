@@ -92,7 +92,11 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
       .join('');
 
     const previewText = viewModel.previewLine?.text ?? '';
-    const previewHtml = `<div style="${fontDecl(G2_TYPOGRAPHY.presentationPreviewPx)}font-weight:400;line-height:1.2;color:${resolveToneColor('interim')};${scaledDecl('min-height', 26)}border-top:1px dashed ${G2_PALETTE.divider};${scaledDecl('padding-top', 4)}${LINE_TEXT_STYLE}">${escapeHtml(previewText)}</div>`;
+    // A full-screen 4-line sentence page has no preview row; omitting it keeps
+    // the 576×288 layout to exactly 4 lines instead of overflowing to 5.
+    const previewHtml = viewModel.previewLine
+      ? `<div style="${fontDecl(G2_TYPOGRAPHY.presentationPreviewPx)}font-weight:400;line-height:1.2;color:${resolveToneColor('interim')};${scaledDecl('min-height', 26)}border-top:1px dashed ${G2_PALETTE.divider};${scaledDecl('padding-top', 4)}${LINE_TEXT_STYLE}">${escapeHtml(previewText)}</div>`
+      : '';
 
     contentHtml = `
       <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;${scaledDecl('padding', 10)}padding-left:0;padding-right:0;">

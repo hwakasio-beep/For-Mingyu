@@ -1,28 +1,41 @@
 import { isQuestion } from './question-detector.ts';
 import { resolveKnowledgeContext, type KnowledgeContextProvider } from './knowledge-store.ts';
+import { SentenceAccumulator, type SentenceAccumulatorOptions } from './sentence-buffer.ts';
+import { G2_DISPLAY } from './display-constants.ts';
+import { normalizeSpaces } from './sentence.ts';
 import type { GeminiApiClient, PresentationQaResponse } from '../gemini/gemini-client.ts';
 import type { PresentationQaOverlayState } from '../types/display.ts';
 import type { RemoteCommand } from '../types/remote.ts';
 
 export const PRESENTATION_QA_AUTO_HIDE_MS = 12000;
+export const PRESENTATION_QA_TRANSLATION_ERROR_MESSAGE =
+  '번역 오류: 질문을 한국어로 번역하지 못했습니다.';
+/** Audience questions may be longer than conversation lines: cap at 3 lines without punctuation. */
+export const PRESENTATION_QA_MAX_QUESTION_LINES = 3;
 
 export interface PresentationQaManagerOptions {
   geminiClient: GeminiApiClient;
   autoHideMs?: number;
   onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
+  /** Clean banner message when the Korean question translation fails. */
+  onTranslationError?: (message: string) => void;
   setTimeoutFn?: (cb: () => void, ms: number) => unknown;
   clearTimeoutFn?: (timer: unknown) => void;
   /** Optional in-memory Work Knowledge store (shared with Conversation Mode). */
   knowledgeStore?: KnowledgeContextProvider;
+  /** Overrides for the question sentence accumulator (tests). */
+  questionBufferOptions?: SentenceAccumulatorOptions;
 }
 
 export class PresentationQaManager {
   private readonly _geminiClient: GeminiApiClient;
   private readonly _autoHideMs: number;
-  private readonly _onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
+  private _onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
+  private _onTranslationError?: (message: string) => void;
   private readonly _setTimeoutFn: (cb: () => void, ms: number) => unknown;
   private readonly _clearTimeoutFn: (timer: unknown) => void;
   private readonly _knowledgeStore?: KnowledgeContextProvider;
+  private readonly _questionBuffer: SentenceAccumulator;
 
   private _overlay: PresentationQaOverlayState | null = null;
   private _autoHideTimer: unknown = null;
@@ -32,13 +45,29 @@ export class PresentationQaManager {
     this._geminiClient = options.geminiClient;
     this._autoHideMs = options.autoHideMs ?? PRESENTATION_QA_AUTO_HIDE_MS;
     this._onOverlayChange = options.onOverlayChange;
+    this._onTranslationError = options.onTranslationError;
     this._setTimeoutFn = options.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this._clearTimeoutFn = options.clearTimeoutFn ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
     this._knowledgeStore = options.knowledgeStore;
+    this._questionBuffer = new SentenceAccumulator(
+      options.questionBufferOptions ?? {
+        maxBudget: G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT,
+        maxLines: PRESENTATION_QA_MAX_QUESTION_LINES,
+      }
+    );
   }
 
   public get overlay(): PresentationQaOverlayState | null {
     return this._overlay;
+  }
+
+  /** Re-binds UI callbacks (used when the companion view receives an injected manager). */
+  public setCallbacks(callbacks: {
+    onOverlayChange?: (overlay: PresentationQaOverlayState | null) => void;
+    onTranslationError?: (message: string) => void;
+  }): void {
+    if (callbacks.onOverlayChange) this._onOverlayChange = callbacks.onOverlayChange;
+    if (callbacks.onTranslationError) this._onTranslationError = callbacks.onTranslationError;
   }
 
   public isOverlayActive(): boolean {
@@ -50,6 +79,11 @@ export class PresentationQaManager {
    */
   public setScript(script: string): void {
     this._geminiClient.preloadPresentationScript(script);
+  }
+
+  /** Clears the in-progress question buffer (e.g. when the live session restarts). */
+  public resetQuestionBuffer(): void {
+    this._questionBuffer.reset();
   }
 
   /**
@@ -70,7 +104,7 @@ export class PresentationQaManager {
    * If 'next' command arrives while Q&A overlay is showing, dismisses the overlay immediately.
    */
   public handleRemoteCommand(command: RemoteCommand): boolean {
-    if (command === 'next') {
+    if (command === 'next' || command === 'prev') {
       // Invalidate any in-flight Gemini request and cancel its timer so a late reply
       // never pops onto the next slide.
       this._activeRequestId++;
@@ -80,16 +114,39 @@ export class PresentationQaManager {
     return false;
   }
 
+  private notifyTranslationError(message: string): void {
+    try {
+      this._onTranslationError?.(message);
+    } catch {
+      // Listener failures must never break the Q&A pipeline
+    }
+  }
+
   /**
    * Processes incoming presentation STT transcript (English only).
-   * Triggers Q&A overlay for finalized questions.
+   *
+   * Short finalized chunks (1–3 words) are accumulated into ONE complete English
+   * sentence (ending `. ? !` or the 3-line cap) before Gemini is called, so a
+   * question never flashes partial overlays. Interim fragments never trigger.
    */
   public async handleTranscript(event: {
     text: string;
     isFinal: boolean;
+    segmentIndex?: number;
   }): Promise<void> {
-    const text = event.text.trim();
-    if (!text || !event.isFinal) {
+    const update = this._questionBuffer.push({
+      text: event.text,
+      isFinal: event.isFinal,
+      segmentIndex: event.segmentIndex,
+    });
+
+    // Only a complete, finalized sentence triggers the Q&A overlay.
+    if (!update.sentenceFinalized || !update.finalizedOriginal) {
+      return;
+    }
+
+    const text = normalizeSpaces(update.finalizedOriginal);
+    if (!text) {
       return;
     }
 
@@ -110,6 +167,23 @@ export class PresentationQaManager {
         return;
       }
 
+      const koreanMeaning = normalizeSpaces(response.koreanMeaning ?? '');
+      const isEcho =
+        koreanMeaning.length > 0 &&
+        koreanMeaning.toLowerCase() === text.toLowerCase();
+      if (
+        response.translationFailed === true ||
+        koreanMeaning.length === 0 ||
+        isEcho
+      ) {
+        // Clean error banner instead of a broken/duplicated overlay.
+        this.clearTimer();
+        this._overlay = null;
+        this._onOverlayChange?.(null);
+        this.notifyTranslationError(PRESENTATION_QA_TRANSLATION_ERROR_MESSAGE);
+        return;
+      }
+
       const overlay: PresentationQaOverlayState = {
         questionText: text,
         koreanMeaning: response.koreanMeaning,
@@ -123,7 +197,10 @@ export class PresentationQaManager {
       // Start 12-second auto-dismiss timer
       this.scheduleAutoHide();
     } catch {
-      // Safe fallback: do not open broken overlay
+      if (this._activeRequestId !== requestId) {
+        return;
+      }
+      this.notifyTranslationError(PRESENTATION_QA_TRANSLATION_ERROR_MESSAGE);
     }
   }
 
@@ -147,5 +224,6 @@ export class PresentationQaManager {
     this.clearTimer();
     this._activeRequestId++;
     this._overlay = null;
+    this._questionBuffer.reset();
   }
 }

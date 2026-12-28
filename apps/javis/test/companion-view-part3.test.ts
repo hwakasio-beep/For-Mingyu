@@ -187,7 +187,7 @@ test('companion-view: conversation mode keeps an in-memory scrollable log of fin
 
   // Edge-of-history escaping: raw HTML from STT is escaped.
   callbacks.onTranscript({
-    text: '<img src=x onerror=boom>',
+    text: '<img src=x onerror=boom>.',
     isFinal: true,
     timestampMs: 4,
     source: 'soniox',
@@ -201,18 +201,19 @@ test('companion-view: conversation mode keeps an in-memory scrollable log of fin
   assert.equal(logList.innerHTML.includes('How are you?'), false);
   assert.ok(logList.innerHTML.includes('아직 기록된 대화가 없습니다'));
 
-  // History is capped at 50 entries (oldest dropped).
+  // History is capped at 50 entries (oldest dropped). Each finalized sentence
+  // ends with punctuation so v0.1.3 sentence accumulation keeps one turn per item.
   for (let i = 1; i <= 55; i++) {
     callbacks.onTranscript({
-      text: `Msg ${String(i).padStart(3, '0')}`,
+      text: `Msg ${String(i).padStart(3, '0')}.`,
       isFinal: true,
       timestampMs: 10 + i,
       source: 'soniox',
     });
   }
-  assert.equal(logList.innerHTML.includes('Msg 005'), false);
-  assert.ok(logList.innerHTML.includes('Msg 006'));
-  assert.ok(logList.innerHTML.includes('Msg 055'));
+  assert.equal(logList.innerHTML.includes('Msg 005.'), false);
+  assert.ok(logList.innerHTML.includes('Msg 006.'));
+  assert.ok(logList.innerHTML.includes('Msg 055.'));
 
   // Starting and then stopping the live session clears the conversation log.
   const btnStart = container.querySelector('#btnStartRealtime') as any;

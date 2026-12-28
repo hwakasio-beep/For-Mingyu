@@ -555,13 +555,14 @@ test('PageProMaxRemoteController: v1.0.3 key map adds 1/2 and leaves Space/Enter
   buttonController.destroy();
 });
 
-test('PageProMaxRemoteController: mouse press (v1.0.3 pattern) — single click next, double click prev, contextmenu prev, touch/controls ignored', async () => {
+test('PageProMaxRemoteController: mouse press (v0.1.3) — pointerup single click next, double click prev (400ms), contextmenu prev, touch/controls ignored', async () => {
   const actions: RemoteActionPayload[] = [];
   const controller = new PageProMaxRemoteController({
-    sensitivityMs: 180, // double-click window = 180 + 130 = 310ms
+    sensitivityMs: 180,
     isEnabled: true,
     onAction: (payload) => actions.push(payload),
   });
+  assert.equal(controller.getDoubleClickWindowMs(), 400);
   const body = { tagName: 'BODY' } as unknown as EventTarget;
 
   // Finger tap: pointerdown is touch, synthesized mousedown/click are ignored.
@@ -591,27 +592,57 @@ test('PageProMaxRemoteController: mouse press (v1.0.3 pattern) — single click 
     false
   );
 
-  // Single Page Pro Max mouse click: earliest event wins; duplicates ignored.
-  assert.equal(controller.handlePress({ pointerType: 'mouse', target: body }, 'pointerdown'), true);
+  // Single Page Pro Max mouse click: down -> up (slight jitter tolerated) = 1 click.
+  // Duplicate pointerup/click/dblclick for the same physical press are suppressed.
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 100, clientY: 100, target: body }, 'pointerdown'),
+    true
+  );
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 103, clientY: 104, target: body }, 'pointerup'),
+    true
+  );
+  // Duplicates right after pointerup.
+  assert.equal(controller.handlePress({ pointerType: 'mouse', clientX: 103, clientY: 104, target: body }, 'pointerup'), false);
   assert.equal(controller.handlePress({ target: body }, 'mousedown'), false);
-  assert.equal(controller.handlePress({ target: body }, 'click'), false);
-  assert.equal(actions.length, 0, 'single click waits for the double-click window');
-  await new Promise((resolve) => setTimeout(resolve, 340));
+  assert.equal(controller.handlePress({ clientX: 103, clientY: 104, target: body }, 'click'), false);
+  assert.equal(controller.handlePress({ target: body }, 'dblclick'), false);
+  assert.equal(actions.length, 0, 'single click waits for the 400ms double-click window');
+  await new Promise((resolve) => setTimeout(resolve, 440));
   assert.equal(actions.length, 1);
   assert.equal(actions[0].command, 'next');
   assert.equal(actions[0].source, 'click');
 
-  // Double click => exactly one `prev`.
+  // Double click (two pointerdown+pointerup within 400ms) => exactly one `prev`.
   await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(controller.handlePress({ pointerType: 'mouse', target: body }, 'pointerdown'), true);
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 100, clientY: 100, target: body }, 'pointerdown'),
+    true
+  );
   await new Promise((resolve) => setTimeout(resolve, 40));
-  assert.equal(controller.handlePress({ pointerType: 'mouse', target: body }, 'pointerdown'), true);
-  await new Promise((resolve) => setTimeout(resolve, 340));
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 101, clientY: 100, target: body }, 'pointerup'),
+    true
+  );
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 100, clientY: 101, target: body }, 'pointerdown'),
+    true
+  );
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(
+    controller.handlePress({ pointerType: 'mouse', clientX: 100, clientY: 102, target: body }, 'pointerup'),
+    true
+  );
+  // Native click/dblclick that follow the second up are suppressed.
+  assert.equal(controller.handlePress({ target: body }, 'click'), false);
+  assert.equal(controller.handlePress({ target: body }, 'dblclick'), false);
+  await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(actions.length, 2);
   assert.equal(actions[1].command, 'prev');
 
   // Right click (contextmenu) => `prev` immediately and suppresses the menu.
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  await new Promise((resolve) => setTimeout(resolve, 220));
   let prevented = false;
   assert.equal(
     controller.handlePress(

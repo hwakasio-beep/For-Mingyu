@@ -32,6 +32,16 @@ export interface RemoteControllerOptions {
   nowFn?: () => number;
   /** Called when cursor movement has been detected as a Page Pro Max wheel roll. */
   onCursorSignal?: (payload: RemoteCursorSignalPayload) => void;
+  /** localStorage-like storage for learned remote bindings (tests). */
+  storage?: import('../remote/remote-bindings.ts').RemoteBindingStorageLike | null;
+  /** Listening timeout for a remote learning slot (default 5000ms). */
+  learningTimeoutMs?: number;
+  /** Called whenever learning / bindings / test mode / raw readout state changes. */
+  onRemoteUiChange?: () => void;
+  /** Called with the formatted raw signal line (`방금 감지된 원본 신호`). */
+  onRawSignal?: (line: string) => void;
+  /** Test mode: a matched remote press flashes this slot instead of paging. */
+  onTestFlash?: (slot: import('../remote/remote-bindings.ts').RemoteSlot) => void;
 }
 
 export type RemoteKeyEvent = Pick<KeyboardEvent, 'key' | 'repeat' | 'preventDefault'> & {
@@ -48,6 +58,7 @@ export type RemoteWheelEvent = Pick<WheelEvent, 'deltaY' | 'preventDefault'> & {
 };
 
 export type RemotePointerMoveEvent = {
+  clientX?: number;
   clientY: number;
   movementY?: number;
   pointerType?: string;
@@ -57,9 +68,22 @@ export type RemotePointerMoveEvent = {
   preventDefault?: () => void;
 };
 
+export type RemotePressKind =
+  | 'pointerdown'
+  | 'pointerup'
+  | 'pointercancel'
+  | 'mousedown'
+  | 'mouseup'
+  | 'click'
+  | 'dblclick'
+  | 'contextmenu';
+
 export type RemotePressEvent = {
   pointerType?: string;
+  /** 0 left, 1 middle, 2 right */
   button?: number;
+  clientX?: number;
+  clientY?: number;
   /** Chromium exposes sourceCapabilities.firesTouchEvents on touch-synthesized mouse events. */
   sourceCapabilities?: { firesTouchEvents?: boolean } | null;
   target?: EventTarget | null;
@@ -80,9 +104,6 @@ export interface RemoteController {
     event: RemotePointerMoveEvent,
     kind?: 'pointermove' | 'mousemove'
   ): boolean;
-  handlePress(
-    event: RemotePressEvent,
-    kind: 'pointerdown' | 'mousedown' | 'click' | 'contextmenu'
-  ): boolean;
+  handlePress(event: RemotePressEvent, kind: RemotePressKind): boolean;
   triggerCommand(command: RemoteCommand, source?: RemoteEventSource): boolean;
 }

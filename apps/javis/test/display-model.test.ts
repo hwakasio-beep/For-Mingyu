@@ -198,7 +198,7 @@ test('renderPresentationQa: a rare 3-line Korean question takes lines 0–2 and 
   assert.ok(vm.totalLines[3].text.includes('Yes, end-to-end latency'));
 });
 
-test('renderPresentationQa: a question longer than 3 lines is ellipsized at line 2 and the answer still keeps line 3', () => {
+test('renderPresentationQa: a very long question drops whole trailing sentences at a sentence boundary (no mid-sentence ellipsis) and keeps line 3 for the answer', () => {
   const veryLongQuestion =
     '이 발표에서 소개한 글래스 디스플레이 해상도와 지연 시간 최적화 방식을 조금 더 구체적으로 설명해 주실 수 있을까요? 그리고 배터리 소모와 발열 관리 방식과 향후 로드맵에 대해서도 자세히 말씀해 주시면 감사하겠습니다.';
   const state: PresentationDisplayState = {
@@ -219,12 +219,24 @@ test('renderPresentationQa: a question longer than 3 lines is ellipsized at line
   assert.equal(vm.questionLines.length, 3);
   assert.equal(vm.answerLines.length, 1);
   assert.equal(vm.totalLines.length, 4);
-  assert.ok(
-    vm.questionLines[2].text.endsWith('…'),
-    'only the overflowing 4th+ line is ellipsized on line 2'
+  assert.equal(
+    vm.questionLines.some((l) => l.text.includes('…')),
+    false,
+    'v0.1.3: a multi-sentence question drops whole trailing sentences instead of cutting mid-sentence with …'
   );
+  // Lines 0–2 hold the COMPLETE first question sentence, word-wrapped intact.
+  assert.equal(
+    squash(vm.questionLines.map((l) => l.text).join(' ')),
+    squash(`Q. ${veryLongQuestion.split('?')[0]}?`)
+  );
+  assert.equal(vm.questionLines[2].text.endsWith('까요?'), true);
+  // The trailing second sentence is dropped cleanly (never half-shown).
+  assert.equal(vm.totalLines.some((l) => l.text.includes('그리고 배터리')), false);
   assert.ok(vm.totalLines[3].text.startsWith('A. '));
   assert.equal(vm.totalLines[3].tone, 'accent');
+  for (const line of vm.totalLines) {
+    assert.ok(getVisualWidth(line.text) <= LINE_BUDGET);
+  }
 });
 
 test('renderPresentationQa: dismissing the overlay returns the exact same script page', () => {
@@ -335,14 +347,14 @@ test('renderConversation: without suggestions, original wraps lines 0–1 and tr
   }
 });
 
-test('renderConversation: a single long utterance uses the full 4-line budget instead of a premature single-line cut', () => {
+test('renderConversation: a single long original utterance uses the full 4-line TOP budget instead of a premature single-line cut', () => {
   const utterance =
     'Today we are presenting our new JAVIS assistant for Even G2 smart glasses with complete wrapping.';
   const state: ConversationDisplayState = {
     mode: 'conversation',
     rollingLines: [
-      { text: '', tone: 'interim' },
       { text: utterance, tone: 'final' },
+      { text: '', tone: 'final' },
     ],
     answerSlots: ['', ''],
     connectionStatus: 'connected',
@@ -357,9 +369,9 @@ test('renderConversation: a single long utterance uses the full 4-line budget in
   assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
 });
 
-test('renderConversation: one suggestion active lets a long translation borrow the spare line', () => {
+test('renderConversation: with one suggestion active the fixed grid stays (line0 original, line1 translation, line2 suggestion, line3 blank)', () => {
   const original = 'Did you finish the review yesterday?';
-  const translation = '오늘 우리는 이븐 G2를 위한 새로운 자비스 어시스턴트를 소개합니다.';
+  const translation = '어제 리뷰 끝냈어요?';
   const state: ConversationDisplayState = {
     mode: 'conversation',
     rollingLines: [
@@ -373,10 +385,15 @@ test('renderConversation: one suggestion active lets a long translation borrow t
   const vm = renderConversation(state);
 
   assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.rollingLines.length, 2);
+  assert.equal(vm.rollingLines[0].text, original);
+  assert.equal(vm.rollingLines[1].text, translation);
   assert.equal(vm.answerSlots.length, 1);
   assert.equal(vm.answerSlots[0].text, 'Sure.');
-  assert.equal(squash(vm.rollingLines.map((l) => l.text).join(' ')), squash(original + translation));
-  assert.equal(vm.rollingLines.some((l) => l.text.includes('…')), false);
+  assert.equal(vm.totalLines[2].text, 'Sure.');
+  assert.equal(vm.totalLines[3].text, '');
+  assert.equal(vm.originalLines[0].text, original);
+  assert.equal(vm.translationLines[0].text, translation);
 });
 
 test('renderConversation: an extreme utterance is capped with an ellipsis instead of overflowing the 4-line budget', () => {
@@ -478,20 +495,22 @@ test('renderConversation: when no translation exists yet, the original is shown 
   assert.equal(noSuggestions.totalLines.filter((l) => l.text === original).length, 0, 'no duplicated full line');
 
   // With suggestions: lines 2–3 are the suggestions, never a duplicated transcript line.
+  const shortOriginal = 'Did you ship it?';
   const withSuggestions = renderConversation({
     mode: 'conversation',
     rollingLines: [
-      { text: original, tone: 'final' },
+      { text: shortOriginal, tone: 'final' },
       { text: '', tone: 'final' },
     ],
     answerSlots: ['Yes, we did.', 'Still working on it.'],
     connectionStatus: 'connected',
   });
   assert.equal(withSuggestions.totalLines.length, 4);
-  assert.equal(squash(withSuggestions.rollingLines.map((l) => l.text).join(' ')), squash(original));
+  assert.equal(squash(withSuggestions.rollingLines.map((l) => l.text).join(' ')), squash(shortOriginal));
   assert.equal(withSuggestions.answerSlots[0].text, 'Yes, we did.');
   assert.equal(withSuggestions.answerSlots[1].text, 'Still working on it.');
-  assert.equal(withSuggestions.totalLines[2].text.includes('Director and since'), false);
+  assert.equal(withSuggestions.totalLines[2].text.includes('Did you ship'), false);
+  assert.equal(withSuggestions.rollingLines[0].text, shortOriginal);
 
   // Even if a failed translation echoes the original back as the second line,
   // the sentence is rendered once (defensive dedupe).

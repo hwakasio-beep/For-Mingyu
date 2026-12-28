@@ -68,7 +68,10 @@ export class DeepgramSttClient implements SttStreamingClient {
   private _translationHook?: TranslationHook;
   /** Monotonic per-message sequence used to drop late out-of-order translations. */
   private _messageSeq = 0;
+  /** Highest FINAL message sequence already emitted (interims never advance it). */
   private _lastEmittedSeq = 0;
+  /** Monotonic speech-segment index shared by all snapshots of one segment. */
+  private _segmentIndex = 0;
 
   private readonly _listeners = new Set<(event: SttTranscriptEvent) => void>();
   private readonly _errorListeners = new Set<(event: SttErrorEvent) => void>();
@@ -128,6 +131,7 @@ export class DeepgramSttClient implements SttStreamingClient {
     this._errorSurfaced = false;
     this._messageSeq = 0;
     this._lastEmittedSeq = 0;
+    this._segmentIndex = 0;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -303,13 +307,19 @@ export class DeepgramSttClient implements SttStreamingClient {
     }
   }
 
-  private emitTranscript(text: string, isFinal: boolean, translation?: string): void {
+  private emitTranscript(
+    text: string,
+    isFinal: boolean,
+    translation?: string,
+    segmentIndex?: number
+  ): void {
     const event: SttTranscriptEvent = {
       text,
       isFinal,
       translation,
       timestampMs: Date.now(),
       source: 'deepgram',
+      segmentIndex,
     };
     for (const listener of this._listeners) {
       try {
@@ -353,6 +363,12 @@ export class DeepgramSttClient implements SttStreamingClient {
 
     const isFinal = payload.is_final === true;
     const seq = ++this._messageSeq;
+    // Interim snapshots and the final snapshot of one speech segment share an
+    // index; the next segment increments it.
+    const segmentIndex = this._segmentIndex;
+    if (isFinal) {
+      this._segmentIndex += 1;
+    }
 
     // Never run the (costly) translation hook on interim partial utterances, and only
     // translate finalized sentences when a hook is present (e.g. Gemini for Deepgram).
@@ -362,7 +378,7 @@ export class DeepgramSttClient implements SttStreamingClient {
           const cleaned = typeof translation === 'string' ? translation.trim() : '';
           if (!cleaned) {
             // Failed/empty translation: never duplicate the original as a translation.
-            this.emitIfFresh(seq, text, isFinal, undefined);
+            this.emitFinalIfFresh(seq, text, undefined, segmentIndex);
             this.surfaceError(
               ws,
               DEEPGRAM_TRANSLATION_ERROR_CODE,
@@ -371,10 +387,10 @@ export class DeepgramSttClient implements SttStreamingClient {
             );
             return;
           }
-          this.emitIfFresh(seq, text, isFinal, cleaned);
+          this.emitFinalIfFresh(seq, text, cleaned, segmentIndex);
         })
         .catch((err: unknown) => {
-          this.emitIfFresh(seq, text, isFinal, undefined);
+          this.emitFinalIfFresh(seq, text, undefined, segmentIndex);
           const reason =
             err instanceof Error && err.message.trim()
               ? err.message.trim()
@@ -387,22 +403,32 @@ export class DeepgramSttClient implements SttStreamingClient {
       return;
     }
 
-    this.emitIfFresh(seq, text, isFinal);
+    if (isFinal) {
+      this.emitFinalIfFresh(seq, text, undefined, segmentIndex);
+    } else {
+      // Interim snapshots are provisional and go out immediately. They never
+      // advance `_lastEmittedSeq`, so a translation that resolves a moment later
+      // for the finalized segment is NOT dropped just because the next segment's
+      // interim already arrived (v0.1.3 fix).
+      if (this._socket === null) return;
+      this.emitTranscript(text, false, undefined, segmentIndex);
+    }
   }
 
   /**
-   * Emits a transcript only if no newer message has already been emitted, so a late
-   * translation response can never overwrite a fresher transcript.
+   * Emits a FINAL transcript only if no newer final has already been emitted, so
+   * a late translation response can never overwrite a fresher final sentence.
+   * Interim snapshots never block a pending final translation.
    */
-  private emitIfFresh(
+  private emitFinalIfFresh(
     seq: number,
     text: string,
-    isFinal: boolean,
-    translation?: string
+    translation?: string,
+    segmentIndex?: number
   ): void {
     if (this._socket === null) return;
     if (seq <= this._lastEmittedSeq) return;
     this._lastEmittedSeq = seq;
-    this.emitTranscript(text, isFinal, translation);
+    this.emitTranscript(text, true, translation, segmentIndex);
   }
 }

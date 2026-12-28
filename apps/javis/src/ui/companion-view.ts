@@ -27,6 +27,12 @@ import {
 } from '../core/knowledge-store.ts';
 import { renderG2DisplayHtml } from './g2-preview-view.ts';
 import { updatePairRollingLines } from './rolling-lines.ts';
+import { SentenceAccumulator } from '../core/sentence-buffer.ts';
+import {
+  DEFAULT_SLOT_DESCRIPTION,
+  describeRemoteBinding,
+  type RemoteSlot,
+} from '../remote/remote-bindings.ts';
 import type {
   ConversationDisplayState,
   DisplayViewModel,
@@ -73,6 +79,7 @@ export interface CompanionViewHandle {
   getKnowledgeStore?: () => KnowledgeStore;
   getGlassesDisplay?: () => G2GlassesDisplay;
   getScriptSession?: () => PresentationScriptSession;
+  getRemoteController?: () => PageProMaxRemoteController;
 }
 
 export function mountCompanionView(
@@ -90,6 +97,18 @@ export function mountCompanionView(
 
   const scriptSession = new PresentationScriptSession(SAMPLE_PRESENTATION_SCRIPT);
   const apiKeys = loadApiKeys();
+
+  // Full-sentence accumulator for Conversation Mode (v0.1.3): merges short
+  // finalized STT chunks until sentence punctuation or the 2-line cap and
+  // never drops earlier words of the running sentence.
+  const conversationSentenceBuffer = new SentenceAccumulator({
+    maxLines: 2,
+  });
+
+  // Remote learning UI hooks are wired to DOM elements after the template below
+  // is rendered; callbacks use these indirections until then.
+  let refreshRemoteLearnUI: () => void = () => {};
+  let flashRemoteSlot: (slot: RemoteSlot) => void = () => {};
 
   // Physical G2 lens renderer. It owns the one-shot createStartUpPageContainer
   // and pushes every rendered frame through textContainerUpgrade.
@@ -140,13 +159,17 @@ export function mountCompanionView(
   // Loaded once here and used by BOTH Presentation Mode and Conversation Mode.
   const knowledgeStore = options?.knowledgeStore ?? new KnowledgeStore();
 
-  // In-memory conversation state for layout modeling
+  // In-memory conversation state for layout modeling (v0.1.3 fixed slots:
+  // originalLine is ALWAYS top 0–1, translationLine is ALWAYS bottom 2–3).
   const conversationState: ConversationDisplayState = {
     mode: 'conversation',
     rollingLines: [
       { text: 'Waiting for partner speech...', tone: 'interim' },
       { text: '', tone: 'final' },
     ],
+    originalLine: 'Waiting for partner speech...',
+    translationLine: '',
+    translationStatus: 'idle',
     answerSlots: ['', ''],
     connectionStatus: 'disconnected',
   };
@@ -170,7 +193,25 @@ export function mountCompanionView(
       onOverlayChange: () => {
         render();
       },
+      onTranslationError: (message) => {
+        currentGuidance = message;
+        render();
+      },
     });
+
+  // Also works for an injected PresentationQaManager: wire the UI callbacks so
+  // overlay open/close and translation-error banners always refresh the view.
+  if (typeof presentationQaManager.setCallbacks === 'function') {
+    presentationQaManager.setCallbacks({
+      onOverlayChange: () => {
+        render();
+      },
+      onTranslationError: (message) => {
+        currentGuidance = message;
+        render();
+      },
+    });
+  }
 
   const remoteController = new PageProMaxRemoteController({
     sensitivityMs: currentSensitivity,
@@ -178,13 +219,22 @@ export function mountCompanionView(
     onAction: (payload) => {
       if (currentMode !== 'presentation') return;
 
+      // While the Q&A overlay is open, ANY prev/next (including a learned remote
+      // button) only dismisses the overlay and returns to the exact same script
+      // page — it must never skip the page underneath.
+      if (
+        presentationQaManager.isOverlayActive() &&
+        (payload.command === 'next' || payload.command === 'prev')
+      ) {
+        presentationQaManager.handleRemoteCommand(
+          payload.command === 'prev' ? 'prev' : 'next'
+        );
+        render();
+        return;
+      }
+
       if (payload.command === 'next') {
-        // If the Q&A overlay is showing, `next` only dismisses it and returns
-        // to the exact same script page; the script advances on the next tap.
-        const dismissedOverlay = presentationQaManager.handleRemoteCommand('next');
-        if (!dismissedOverlay) {
-          scriptSession.nextPage();
-        }
+        scriptSession.nextPage();
       } else if (payload.command === 'prev') {
         scriptSession.prevPage();
       } else if (payload.command === 'stop') {
@@ -197,6 +247,9 @@ export function mountCompanionView(
     onCursorSignal: (payload) => {
       updateRemoteSignal(formatRemoteCursorSignal(payload));
     },
+    onRemoteUiChange: () => refreshRemoteLearnUI(),
+    onRawSignal: () => refreshRemoteLearnUI(),
+    onTestFlash: (slot) => flashRemoteSlot(slot),
   });
 
   // Attach global keyboard, wheel (scroll lock) and mouse/cursor listeners for Page Pro Max
@@ -233,40 +286,68 @@ export function mountCompanionView(
       if (status === 'disconnected') {
         isRunningRealtime = false;
       }
+      if (status === 'reconnecting') {
+        // A new client restarts its segment index at 0; drop stale buffers.
+        conversationSentenceBuffer.reset();
+        presentationQaManager.resetQuestionBuffer();
+      }
       render();
     },
     onTranscript: (event) => {
       if (currentMode === 'conversation') {
-        // Option 1: line 0 = original, line 1 = translation (always as a pair).
-        // Falls back to the single-stream rolling helper when no translation.
-        conversationState.rollingLines = updatePairRollingLines(
-          conversationState.rollingLines,
-          {
-            original: event.text,
-            translation: event.translation,
-            isFinal: event.isFinal,
-          }
-        );
-        if (event.isFinal && event.text.trim()) {
-          appendConversationTurn(event.text.trim(), event.translation?.trim() || undefined);
-        }
-        void conversationQaManager.handleTranscript({
+        // v0.1.3: accumulate short STT chunks into ONE complete sentence and
+        // keep fixed semantic slots: TOP = original, BOTTOM = translation.
+        const update = conversationSentenceBuffer.push({
           text: event.text,
           isFinal: event.isFinal,
-          language: event.language,
           translation: event.translation,
+          segmentIndex: event.segmentIndex,
         });
+
+        conversationState.originalLine = update.original;
+        conversationState.translationLine = update.translation;
+        conversationState.translationStatus = !update.original
+          ? 'idle'
+          : update.translationPending || !update.translation || !update.isComplete
+            ? 'pending'
+            : 'ready';
+        conversationState.rollingLines = updatePairRollingLines(
+          conversationState.rollingLines ?? [],
+          {
+            original: update.original,
+            translation: update.translation || undefined,
+            isFinal: update.isComplete && !update.translationPending,
+          }
+        );
+
+        if (update.sentenceFinalized && update.finalizedOriginal) {
+          appendConversationTurn(
+            update.finalizedOriginal,
+            update.finalizedTranslation || undefined
+          );
+          void conversationQaManager.handleTranscript({
+            text: update.finalizedOriginal,
+            isFinal: true,
+            language: event.language,
+            translation: update.finalizedTranslation,
+          });
+        }
         render();
       } else if (currentMode === 'presentation') {
         void presentationQaManager.handleTranscript({
           text: event.text,
           isFinal: event.isFinal,
+          segmentIndex: event.segmentIndex,
         });
       }
     },
     onGuidance: (guideMessage) => {
       currentGuidance = guideMessage;
       if (currentMode === 'conversation') {
+        conversationSentenceBuffer.reset();
+        conversationState.originalLine = guideMessage;
+        conversationState.translationLine = '';
+        conversationState.translationStatus = 'idle';
         conversationState.rollingLines = [
           { text: guideMessage, tone: 'interim' },
           { text: '', tone: 'interim' },
@@ -277,6 +358,16 @@ export function mountCompanionView(
     onNotice: (noticeMessage) => {
       currentGuidance = lastTranslationNotice ?? noticeMessage;
       lastTranslationNotice = null;
+      if (
+        currentMode === 'conversation' &&
+        currentGuidance.startsWith('번역 오류') &&
+        conversationState.originalLine
+      ) {
+        // Translation failed for the current original: show a clean error label
+        // on the bottom slot instead of staying on 번역 중… forever.
+        conversationState.translationLine = '';
+        conversationState.translationStatus = 'error';
+      }
       render();
     },
   });
@@ -357,6 +448,110 @@ export function mountCompanionView(
           대화 모드 (Conversation)
         </button>
       </div>
+
+      <!-- 2-Slot Direct Remote Learning (Presentation Only, v0.1.3) -->
+      <section id="remoteLearnPanel" style="
+        background: #0f1512;
+        border: 1px solid #2f5a38;
+        border-radius: 18px;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      ">
+        <div>
+          <div style="font-size:12px;font-weight:600;color:#b9f5b0;letter-spacing:0.02em;">JAVIS · 발표 모드</div>
+          <div style="font-size:19px;font-weight:700;color:#e8f5e6;margin-top:2px;">리모컨 버튼 직접 연결 (2칸 학습)</div>
+          <div style="font-size:12px;color:#89a887;line-height:1.45;margin-top:4px;">
+            칸을 탭한 뒤 리모컨에서 쓸 버튼이나 휠을 누르면<br/>그 신호가 자동으로 기억돼요.
+          </div>
+        </div>
+
+        <div style="display:flex;gap:12px;">
+          <button id="remoteSlotPrev" type="button" style="
+            flex: 1;
+            min-height: 158px;
+            text-align: left;
+            border-radius: 16px;
+            border: 2px solid #344234;
+            background: #101813;
+            color: #e8f5e6;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            cursor: pointer;
+            touch-action: manipulation;
+          ">
+            <span id="remoteSlotPrevBadge" style="align-self:flex-start;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#1c2a20;color:#89a887;">기본값</span>
+            <span style="font-size:20px;font-weight:700;line-height:1.2;">&lt; 이전 페이지</span>
+            <span style="font-size:11px;color:#6f8a74;">저장된 신호</span>
+            <span id="remoteSlotPrevSignal" style="display:block;width:100%;box-sizing:border-box;font-family:'Courier New',Consolas,Menlo,monospace;font-size:12px;line-height:1.35;padding:7px 9px;border-radius:8px;border:1px solid #2f5a38;background:#0a110c;color:#b9f5b0;word-break:break-word;"></span>
+            <span id="remoteSlotPrevHint" style="font-size:11px;color:#89a887;">탭해서 학습</span>
+          </button>
+
+          <button id="remoteSlotNext" type="button" style="
+            flex: 1;
+            min-height: 158px;
+            text-align: left;
+            border-radius: 16px;
+            border: 2px solid #344234;
+            background: #101813;
+            color: #e8f5e6;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            cursor: pointer;
+            touch-action: manipulation;
+          ">
+            <span id="remoteSlotNextBadge" style="align-self:flex-start;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#1c2a20;color:#89a887;">기본값</span>
+            <span style="font-size:20px;font-weight:700;line-height:1.2;">다음 페이지 &gt;</span>
+            <span style="font-size:11px;color:#6f8a74;">저장된 신호</span>
+            <span id="remoteSlotNextSignal" style="display:block;width:100%;box-sizing:border-box;font-family:'Courier New',Consolas,Menlo,monospace;font-size:12px;line-height:1.35;padding:7px 9px;border-radius:8px;border:1px solid #2f5a38;background:#0a110c;color:#b9f5b0;word-break:break-word;"></span>
+            <span id="remoteSlotNextHint" style="font-size:11px;color:#89a887;">탭해서 학습</span>
+          </button>
+        </div>
+
+        <div style="background:#121a14;border:1px solid #263b2c;border-radius:12px;padding:10px 12px;">
+          <div style="font-size:11px;color:#89a887;margin-bottom:4px;">방금 감지된 원본 신호</div>
+          <div id="remoteRawReadout" role="status" aria-live="polite" style="font-family:'Courier New',Consolas,Menlo,monospace;font-size:12px;color:#b9f5b0;white-space:nowrap;overflow-x:auto;overflow-y:hidden;">(없음)</div>
+        </div>
+
+        <div style="display:flex;gap:10px;">
+          <button id="btnRemoteResetDefaults" type="button" style="
+            flex: 1;
+            padding: 12px;
+            border-radius: 12px;
+            border: 1px solid #30373f;
+            background: #171a1d;
+            color: #929ca6;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+          ">
+            기본값으로 복원
+          </button>
+          <button id="btnRemoteTest" type="button" aria-pressed="false" style="
+            flex: 1;
+            padding: 12px;
+            border-radius: 12px;
+            border: 1px solid #34d399;
+            background: #34d399;
+            color: #062012;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+          ">
+            테스트
+          </button>
+        </div>
+
+        <div style="font-size:11px;color:#6f8a74;line-height:1.5;">
+          • 저장된 신호는 앱을 껐다 켜도 폰에 그대로 기억돼요.<br/>
+          • 테스트 시 왼쪽/오른쪽 칸이 초록색으로 깜빡여 바로 확인돼요.
+        </div>
+      </section>
 
       <!-- Remote Signal Diagnostic (Presentation Only) -->
       <section id="remoteSignalPanel" style="
@@ -504,7 +699,7 @@ export function mountCompanionView(
         gap: 12px;
       ">
         <div style="font-size:13px;font-weight:600;color:#e6eaee;">
-          아이즈프리 2존 리모컨 (발표 전용 · 보지 않고 탭)
+          폰 터치 조작 (발표 전용 · 화면을 눌러 넘기기)
         </div>
         <div style="display:flex;gap:12px;min-height:160px;">
           <button id="btnEyesFreePrev" type="button" style="
@@ -573,7 +768,7 @@ export function mountCompanionView(
       ">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
           <label for="scriptPasteArea" style="flex:1;min-width:0;font-size:13px;font-weight:600;color:#e6eaee;">
-            대본 붙여넣기 (영문 34~38자 기준 3줄+1줄 자동 페이지 분할)
+            대본 붙여넣기 (문장 단위 페이지 분할 · 3줄+1줄, 긴 문장은 4줄 그대로)
           </label>
           <button id="btnLoadScriptFile" type="button" style="
             flex-shrink: 0;
@@ -832,6 +1027,18 @@ export function mountCompanionView(
   const btnEyesFreePrev = container.querySelector('#btnEyesFreePrev') as HTMLButtonElement;
   const btnEyesFreeNext = container.querySelector('#btnEyesFreeNext') as HTMLButtonElement;
   const btnEyesFreeStop = container.querySelector('#btnEyesFreeStop') as HTMLButtonElement;
+  const remoteLearnPanel = container.querySelector('#remoteLearnPanel') as HTMLElement;
+  const remoteSlotPrev = container.querySelector('#remoteSlotPrev') as HTMLButtonElement;
+  const remoteSlotNext = container.querySelector('#remoteSlotNext') as HTMLButtonElement;
+  const remoteSlotPrevBadge = container.querySelector('#remoteSlotPrevBadge') as HTMLElement;
+  const remoteSlotNextBadge = container.querySelector('#remoteSlotNextBadge') as HTMLElement;
+  const remoteSlotPrevSignal = container.querySelector('#remoteSlotPrevSignal') as HTMLElement;
+  const remoteSlotNextSignal = container.querySelector('#remoteSlotNextSignal') as HTMLElement;
+  const remoteSlotPrevHint = container.querySelector('#remoteSlotPrevHint') as HTMLElement;
+  const remoteSlotNextHint = container.querySelector('#remoteSlotNextHint') as HTMLElement;
+  const remoteRawReadout = container.querySelector('#remoteRawReadout') as HTMLElement;
+  const btnRemoteResetDefaults = container.querySelector('#btnRemoteResetDefaults') as HTMLButtonElement;
+  const btnRemoteTest = container.querySelector('#btnRemoteTest') as HTMLButtonElement;
   const btnSens180 = container.querySelector('#btnSens180') as HTMLButtonElement;
   const btnSens280 = container.querySelector('#btnSens280') as HTMLButtonElement;
   const btnSens420 = container.querySelector('#btnSens420') as HTMLButtonElement;
@@ -959,6 +1166,133 @@ export function mountCompanionView(
     }
   }
 
+  // -------------------------------------------------------------------------
+  // 2-slot remote learning UI (v0.1.3)
+  // -------------------------------------------------------------------------
+  const remoteFlashState: Record<RemoteSlot, boolean> = { prev: false, next: false };
+  const remoteFlashTimers: Record<RemoteSlot, ReturnType<typeof setTimeout> | null> = {
+    prev: null,
+    next: null,
+  };
+
+  function applyRemoteSlotVisual(
+    slot: RemoteSlot,
+    badgeEl: HTMLElement,
+    signalEl: HTMLElement,
+    hintEl: HTMLElement,
+    buttonEl: HTMLButtonElement
+  ): void {
+    const listening = remoteController.getListeningSlot() === slot;
+    const binding = remoteController.getBindings()[slot];
+    const flashing = remoteFlashState[slot];
+
+    let border = '2px solid #344234';
+    let background = '#101813';
+    let badgeText = '기본값';
+    let badgeBg = '#1c2a20';
+    let badgeColor = '#89a887';
+    let signalText = DEFAULT_SLOT_DESCRIPTION[slot];
+    let hintText = '탭해서 학습';
+
+    if (flashing) {
+      border = '2px solid #34d399';
+      background = '#123322';
+      badgeText = '테스트 일치';
+      badgeBg = '#34d399';
+      badgeColor = '#062012';
+      signalText = binding
+        ? describeRemoteBinding(binding)
+        : DEFAULT_SLOT_DESCRIPTION[slot];
+      hintText = '초록색으로 깜빡임';
+    } else if (listening) {
+      border = '2px solid #f59e0b';
+      background = '#241c0c';
+      badgeText = '신호 기다리는 중';
+      badgeBg = '#f59e0b';
+      badgeColor = '#2a1a02';
+      signalText = '인식 대기중…';
+      hintText = '5초 내 아무 버튼/휠';
+    } else if (binding) {
+      border = '2px solid #34d399';
+      background = '#12261a';
+      badgeText = '등록 완료';
+      badgeBg = '#34d399';
+      badgeColor = '#062012';
+      signalText = describeRemoteBinding(binding);
+      hintText = '다시 탭하면 재설정';
+    }
+
+    if (buttonEl && buttonEl.style) {
+      buttonEl.style.border = border;
+      buttonEl.style.background = background;
+    }
+    if (badgeEl) {
+      if (badgeEl.style) {
+        badgeEl.style.background = badgeBg;
+        badgeEl.style.color = badgeColor;
+      }
+      badgeEl.textContent = badgeText;
+    }
+    if (signalEl) {
+      signalEl.textContent = signalText;
+      if (signalEl.style) {
+        signalEl.style.border = `1px solid ${listening ? '#f59e0b' : '#2f5a38'}`;
+        signalEl.style.color = listening ? '#fbbf24' : '#b9f5b0';
+      }
+    }
+    if (hintEl) {
+      hintEl.textContent = hintText;
+      if (hintEl.style) {
+        hintEl.style.color = listening ? '#fbbf24' : '#89a887';
+      }
+    }
+  }
+
+  refreshRemoteLearnUI = (): void => {
+    applyRemoteSlotVisual(
+      'prev',
+      remoteSlotPrevBadge,
+      remoteSlotPrevSignal,
+      remoteSlotPrevHint,
+      remoteSlotPrev
+    );
+    applyRemoteSlotVisual(
+      'next',
+      remoteSlotNextBadge,
+      remoteSlotNextSignal,
+      remoteSlotNextHint,
+      remoteSlotNext
+    );
+    if (remoteRawReadout) {
+      remoteRawReadout.textContent = remoteController.getLastRawSignal() ?? '(없음)';
+    }
+    if (btnRemoteTest) {
+      const testing = remoteController.isTestMode();
+      btnRemoteTest.textContent = testing ? '테스트 중지 (켜짐)' : '테스트';
+      if (typeof btnRemoteTest.setAttribute === 'function') {
+        btnRemoteTest.setAttribute('aria-pressed', testing ? 'true' : 'false');
+      }
+      if (btnRemoteTest.style) {
+        btnRemoteTest.style.background = testing ? '#f59e0b' : '#34d399';
+        btnRemoteTest.style.border = testing ? '1px solid #f59e0b' : '1px solid #34d399';
+        btnRemoteTest.style.color = testing ? '#2a1a02' : '#062012';
+      }
+    }
+  };
+
+  flashRemoteSlot = (slot: RemoteSlot): void => {
+    remoteFlashState[slot] = true;
+    if (remoteFlashTimers[slot] !== null) {
+      clearTimeout(remoteFlashTimers[slot] as ReturnType<typeof setTimeout>);
+    }
+    remoteFlashTimers[slot] = setTimeout(() => {
+      remoteFlashTimers[slot] = null;
+      remoteFlashState[slot] = false;
+      refreshRemoteLearnUI();
+    }, 450);
+    refreshRemoteLearnUI();
+  };
+
   function render(): void {
     const isPresentation = currentMode === 'presentation';
 
@@ -970,10 +1304,12 @@ export function mountCompanionView(
 
     // Show/Hide presentation-specific panels
     eyesFreeRemotePanel.style.display = isPresentation ? 'flex' : 'none';
+    remoteLearnPanel.style.display = isPresentation ? 'flex' : 'none';
     scriptPastePanel.style.display = isPresentation ? 'flex' : 'none';
     remoteSignalPanel.style.display = isPresentation ? 'flex' : 'none';
     conversationInfoPanel.style.display = !isPresentation ? 'flex' : 'none';
     applyRemoteSignalVisibility();
+    refreshRemoteLearnUI();
 
     // Guidance Banner on Companion View
     if (currentGuidance) {
@@ -1027,13 +1363,50 @@ export function mountCompanionView(
   btnModePresentation.addEventListener('click', () => {
     currentMode = 'presentation';
     remoteController.setEnabled(true);
+    presentationQaManager.resetQuestionBuffer();
     render();
   });
 
   btnModeConversation.addEventListener('click', () => {
     currentMode = 'conversation';
     remoteController.setEnabled(false); // Remote disabled in conversation mode
+    conversationSentenceBuffer.reset();
+    conversationState.originalLine = 'Waiting for partner speech...';
+    conversationState.translationLine = '';
+    conversationState.translationStatus = 'idle';
+    conversationState.rollingLines = [
+      { text: 'Waiting for partner speech...', tone: 'interim' },
+      { text: '', tone: 'final' },
+    ];
     render();
+  });
+
+  // 2-Slot remote learning controls
+  function blurButton(el: HTMLButtonElement): void {
+    const candidate = el as unknown as { blur?: () => void };
+    if (typeof candidate.blur === 'function') {
+      candidate.blur();
+    }
+  }
+
+  remoteSlotPrev.addEventListener('click', () => {
+    blurButton(remoteSlotPrev);
+    remoteController.beginLearning('prev');
+  });
+
+  remoteSlotNext.addEventListener('click', () => {
+    blurButton(remoteSlotNext);
+    remoteController.beginLearning('next');
+  });
+
+  btnRemoteResetDefaults.addEventListener('click', () => {
+    blurButton(btnRemoteResetDefaults);
+    remoteController.restoreDefaultBindings();
+  });
+
+  btnRemoteTest.addEventListener('click', () => {
+    blurButton(btnRemoteTest);
+    remoteController.setTestMode(!remoteController.isTestMode());
   });
 
   btnStartRealtime.addEventListener('click', async () => {
@@ -1048,6 +1421,18 @@ export function mountCompanionView(
     }
 
     currentGuidance = null;
+    // Fresh session: clear any buffered sentence from a previous run.
+    conversationSentenceBuffer.reset();
+    presentationQaManager.resetQuestionBuffer();
+    if (currentMode === 'conversation') {
+      conversationState.originalLine = 'Waiting for partner speech...';
+      conversationState.translationLine = '';
+      conversationState.translationStatus = 'idle';
+      conversationState.rollingLines = [
+        { text: 'Waiting for partner speech...', tone: 'interim' },
+        { text: '', tone: 'final' },
+      ];
+    }
     const currentKeys = {
       soniox: keySonioxInput.value.trim(),
       deepgram: keyDeepgramInput.value.trim(),
@@ -1079,6 +1464,9 @@ export function mountCompanionView(
       isRunningRealtime = false;
       currentGuidance = startResult.guideMessage ?? '키 필요';
       if (currentMode === 'conversation') {
+        conversationState.originalLine = currentGuidance;
+        conversationState.translationLine = '';
+        conversationState.translationStatus = 'idle';
         conversationState.rollingLines = [
           { text: currentGuidance, tone: 'interim' },
           { text: '', tone: 'interim' },
@@ -1420,6 +1808,8 @@ export function mountCompanionView(
       glassesDisplay.dispose();
       remoteSignalMonitor.destroy();
       remoteController.destroy();
+      if (remoteFlashTimers.prev !== null) clearTimeout(remoteFlashTimers.prev);
+      if (remoteFlashTimers.next !== null) clearTimeout(remoteFlashTimers.next);
       sessionManager.destroy();
       conversationQaManager.destroy();
       presentationQaManager.destroy();
@@ -1433,5 +1823,6 @@ export function mountCompanionView(
     getKnowledgeStore: () => knowledgeStore,
     getGlassesDisplay: () => glassesDisplay,
     getScriptSession: () => scriptSession,
+    getRemoteController: () => remoteController,
   };
 }
