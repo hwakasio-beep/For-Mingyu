@@ -63,6 +63,8 @@ export interface PresentationQaResponse {
   koreanMeaning: string;
   recommendedAnswer: string;
   isGrounded: boolean;
+  /** True when the Korean question translation failed or echoed the English question. */
+  translationFailed?: boolean;
 }
 
 export interface ConversationSuggestionResponse {
@@ -504,11 +506,19 @@ export class GeminiApiClient {
           koreanMeaning: '질문 감지됨',
           recommendedAnswer: PRESENTATION_OFF_SCRIPT_FALLBACK,
           isGrounded: false,
+          translationFailed: true,
         };
       }
 
-      const koreanMeaning = (parsed.koreanMeaning ?? '').replace(/[\r\n]+/g, ' ').trim() || '질문 감지됨';
+      const rawKorean = (parsed.koreanMeaning ?? '').replace(/[\r\n]+/g, ' ').trim();
+      const koreanMeaning = rawKorean || '질문 감지됨';
       const isGrounded = parsed.isGrounded === true;
+      // English echo guard: never treat the original question as its Korean translation.
+      const normalizeCompare = (value: string): string =>
+        value.replace(/\s+/g, ' ').trim().toLowerCase().replace(/[?.!。？！]+$/g, '');
+      const translationFailed =
+        rawKorean.length === 0 ||
+        normalizeCompare(rawKorean) === normalizeCompare(trimmedQuestion);
 
       // Post-processing guard: If not explicitly grounded, enforce the exact safe fallback
       let recommendedAnswer = (parsed.recommendedAnswer ?? '').replace(/[\r\n]+/g, ' ').trim();
@@ -520,6 +530,7 @@ export class GeminiApiClient {
         koreanMeaning,
         recommendedAnswer,
         isGrounded,
+        translationFailed,
       };
     } catch {
       // Safe fallback on error or timeout
@@ -527,6 +538,7 @@ export class GeminiApiClient {
         koreanMeaning: '질문 감지됨',
         recommendedAnswer: PRESENTATION_OFF_SCRIPT_FALLBACK,
         isGrounded: false,
+        translationFailed: true,
       };
     }
   }

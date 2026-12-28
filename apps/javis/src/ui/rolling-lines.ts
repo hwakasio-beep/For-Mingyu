@@ -1,6 +1,7 @@
-import type { ConversationDisplayState } from '../types/display.ts';
+import { TRANSLATION_PENDING_TEXT } from '../core/display-model.ts';
 
-export type RollingLine = ConversationDisplayState['rollingLines'][number];
+export type RollingLine = { text: string; tone: 'final' | 'interim' };
+export { TRANSLATION_PENDING_TEXT };
 
 export interface RollingTranscriptUpdate {
   text: string;
@@ -35,14 +36,11 @@ function normalizeTwoLines(current: readonly RollingLine[]): RollingLine[] {
 }
 
 /**
- * Pure update of the conversation mode 2-line rolling transcript buffer.
+ * Legacy single-stream 2-line rolling transcript buffer.
  *
- * Layout: line 0 = last finalized line, line 1 = current interim or newest final.
- * - An interim update NEVER overwrites the last finalized line: line 0 keeps the
- *   last finalized text (tone: 'final') and line 1 becomes the interim line.
- * - A final update shifts the previous finalized line into line 0 (tone: 'final')
- *   and puts the new final sentence in line 1 (tone: 'final').
- * - An interim line is never promoted to 'final' tone; only finalized text can be final.
+ * Kept for backwards compatibility and monolingual/guidance streams.
+ * Conversation Mode itself uses updatePairRollingLines(), where index 0 is
+ * ALWAYS the original (top) and index 1 is ALWAYS the translation (bottom).
  */
 export function updateRollingLines(
   current: readonly RollingLine[],
@@ -63,51 +61,46 @@ export function updateRollingLines(
 }
 
 /**
- * Pure update of the conversation mode 2-line rolling transcript buffer for
- * streams that carry an original/translation pair (Option 1: always show
- * original on line 0 and translation on line 1 together).
+ * Fixed-slot paired rolling buffer (v0.1.3).
  *
- * Layout when `translation` is present:
- * - line 0 = original text, tone 'interim' (G2_PALETTE.interim = #9eb59c, dimmer)
- *   so the translation stands out against it.
- * - line 1 = translation text, tone 'final' (#b9f5b0, bright) when finalized,
- *   otherwise tone 'interim'.
- * - An empty update preserves the visible pair unchanged.
+ * INVARIANT — the two lines NEVER swap:
+ * - index 0 (rendered on TOP, lines 0–1) is ALWAYS the original speech.
+ * - index 1 (rendered on BOTTOM, lines 2–3) is ALWAYS the Korean translation.
  *
- * When `translation` is absent/blank (monolingual stream, error guidance such
- * as "Gemini 키 필요", or an original-only interim frame), it delegates to
- * updateRollingLines() so single-language text still displays without ever
- * blanking both lines.
+ * When a new original arrives before its translation is ready, the top shows
+ * the new original and the bottom shows `번역 중…` (pending, dim). The old
+ * translation is NEVER promoted to line 0 above the new original.
  */
 export function updatePairRollingLines(
   current: readonly RollingLine[],
   update: RollingPairUpdate
 ): RollingLine[] {
-  const original = typeof update.original === 'string' ? update.original : '';
-  const translation = typeof update.translation === 'string' ? update.translation : '';
-  const hasOriginal = original.trim().length > 0;
-  const hasTranslation = translation.trim().length > 0;
+  const original = typeof update.original === 'string' ? update.original.trim() : '';
+  const translation = typeof update.translation === 'string' ? update.translation.trim() : '';
+  const hasOriginal = original.length > 0;
+  const hasTranslation = translation.length > 0;
 
   if (!hasOriginal && !hasTranslation) {
-    // Empty update: keep the last finalized pair (or current lines) intact.
+    // Empty update: keep the last pair intact.
     return normalizeTwoLines(current);
   }
 
-  if (!hasTranslation) {
-    // No translation for this update: fall back to the single-stream rolling
-    // behavior so monolingual text and guidance messages stay visible.
-    return updateRollingLines(current, { text: original, isFinal: update.isFinal });
+  const previousOriginal = current[0] ?? EMPTY_INTERIM_LINE;
+
+  if (hasTranslation) {
+    const originalLine: RollingLine = hasOriginal
+      ? { text: original, tone: 'interim' }
+      : { text: previousOriginal.text, tone: 'interim' };
+    const translationLine: RollingLine = {
+      text: translation,
+      tone: update.isFinal ? 'final' : 'interim',
+    };
+    return [originalLine, translationLine];
   }
 
-  // Pair present: keep original on line 0 (dimmer) and translation on line 1.
-  const previousLine0 = current[0] ?? EMPTY_INTERIM_LINE;
-  const originalLine: RollingLine = hasOriginal
-    ? { text: original, tone: 'interim' }
-    : { text: previousLine0.text, tone: 'interim' };
-  const translationLine: RollingLine = {
-    text: translation,
-    tone: update.isFinal ? 'final' : 'interim',
-  };
-
-  return [originalLine, translationLine];
+  // Original only (translation not ready yet): TOP = new original, BOTTOM = pending.
+  return [
+    { text: original, tone: 'interim' },
+    { text: TRANSLATION_PENDING_TEXT, tone: 'interim' },
+  ];
 }

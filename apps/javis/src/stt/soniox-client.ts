@@ -55,6 +55,8 @@ export class SonioxSttClient implements SttStreamingClient {
   private _nonFinalOriginalText = '';
   private _finalTranslationText = '';
   private _nonFinalTranslationText = '';
+  /** Monotonic speech-segment index shared by all snapshots of one utterance. */
+  private _segmentIndex = 0;
 
   private readonly _listeners = new Set<(event: SttTranscriptEvent) => void>();
   private readonly _errorListeners = new Set<(event: SttErrorEvent) => void>();
@@ -98,6 +100,7 @@ export class SonioxSttClient implements SttStreamingClient {
     this._socket = ws;
     this._connected = false;
     this._errorSurfaced = false;
+    this._segmentIndex = 0;
     this.resetBuffer();
 
     await new Promise<void>((resolve, reject) => {
@@ -323,13 +326,19 @@ export class SonioxSttClient implements SttStreamingClient {
     }
   }
 
-  private emitTranscript(text: string, isFinal: boolean, translation?: string): void {
+  private emitTranscript(
+    text: string,
+    isFinal: boolean,
+    translation?: string,
+    segmentIndex?: number
+  ): void {
     const event: SttTranscriptEvent = {
       text,
       isFinal,
       translation,
       timestampMs: Date.now(),
       source: 'soniox',
+      segmentIndex,
     };
     for (const listener of this._listeners) {
       try {
@@ -420,11 +429,13 @@ export class SonioxSttClient implements SttStreamingClient {
     const utteranceComplete =
       this._nonFinalOriginalText.trim().length === 0 &&
       this._nonFinalTranslationText.trim().length === 0;
+    const segmentIndex = this._segmentIndex;
     if (utteranceComplete) {
+      this._segmentIndex += 1;
       this.resetBuffer();
     }
 
-    this.emitTranscript(originalText, utteranceComplete, translationText || undefined);
+    this.emitTranscript(originalText, utteranceComplete, translationText || undefined, segmentIndex);
   }
 
   private handleMessage(
@@ -488,7 +499,11 @@ export class SonioxSttClient implements SttStreamingClient {
       const text = payload.text.replace(/\s+/g, ' ').trim();
       if (!text) return;
       const isFinal = typeof payload.is_final === 'boolean' ? payload.is_final : true;
-      this.emitTranscript(text, isFinal, payload.translation);
+      const segmentIndex = this._segmentIndex;
+      if (isFinal) {
+        this._segmentIndex += 1;
+      }
+      this.emitTranscript(text, isFinal, payload.translation, segmentIndex);
     }
   }
 }

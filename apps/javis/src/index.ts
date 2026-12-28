@@ -21,6 +21,7 @@ export type {
   ConversationViewModel,
   StatusDot,
   TextTone,
+  TranslationStatus,
 } from './types/display.ts';
 
 export type {
@@ -34,6 +35,7 @@ export type {
   RemoteKeyEvent,
   RemotePointerMoveEvent,
   RemotePressEvent,
+  RemotePressKind,
   RemoteWheelEvent,
 } from './types/remote.ts';
 
@@ -48,12 +50,33 @@ export {
   getVisualWidth,
   isFullWidthChar,
   paginateScript,
+  splitLongSentenceIntoPages,
   wrapText,
   type TextWrapOptions,
 } from './core/text-wrap.ts';
 
 export {
+  SENTENCE_TERMINATORS,
+  isSentenceComplete,
+  isSentenceTerminator,
+  joinTextFragments,
+  normalizeSpaces,
+  splitAtClauseBoundaries,
+  splitSentences,
+} from './core/sentence.ts';
+
+export {
+  SentenceAccumulator,
+  splitTextAtCap,
+  type SentenceAccumulatorOptions,
+  type SentenceBufferEvent,
+  type SentenceUpdate,
+} from './core/sentence-buffer.ts';
+
+export {
   MAX_LINES,
+  TRANSLATION_ERROR_TEXT,
+  TRANSLATION_PENDING_TEXT,
   renderConversation,
   renderDisplay,
   renderPresentationNormal,
@@ -100,6 +123,9 @@ export {
   CURSOR_SIGNAL_LOG_MIN_PX,
   CURSOR_SUPPRESS_AFTER_WHEEL_MS,
   PRESS_DEDUPE_MS,
+  REMOTE_CLICK_JITTER_PX,
+  REMOTE_DOUBLE_CLICK_WINDOW_MS,
+  REMOTE_LEARNING_TIMEOUT_MS,
   PageProMaxRemoteController,
   PresentationScriptSession,
   REMOTE_SIGNAL_IDLE_TEXT,
@@ -118,6 +144,25 @@ export {
   type RemoteSignalPointerInput,
   type RemoteSignalWheelInput,
 } from './remote/remote-controller.ts';
+
+export {
+  DEFAULT_SLOT_DESCRIPTION,
+  REMOTE_BINDINGS_STORAGE_KEY,
+  bindingFromSignal,
+  clearRemoteBindings,
+  createDefaultRemoteBindings,
+  describeRemoteBinding,
+  formatRawRemoteSignal,
+  loadRemoteBindings,
+  matchLearnedBinding,
+  saveRemoteBindings,
+  signalMatchesBinding,
+  type RemoteBinding,
+  type RemoteBindingStorageLike,
+  type RemoteBindings,
+  type RemoteRawSignal,
+  type RemoteSlot,
+} from './remote/remote-bindings.ts';
 
 // Audio Bridge
 export {
@@ -253,6 +298,8 @@ export {
 export {
   PresentationQaManager,
   PRESENTATION_QA_AUTO_HIDE_MS,
+  PRESENTATION_QA_MAX_QUESTION_LINES,
+  PRESENTATION_QA_TRANSLATION_ERROR_MESSAGE,
   type PresentationQaManagerOptions,
 } from './core/presentation-qa-manager.ts';
 

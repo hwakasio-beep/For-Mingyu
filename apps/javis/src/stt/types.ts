@@ -15,6 +15,13 @@ export interface SttTranscriptEvent {
   translation?: string;
   timestampMs: number;
   source: SttEngine;
+  /**
+   * Monotonic speech-segment index (v0.1.3). All interim/final snapshots of the
+   * same utterance segment share one index; a new segment increments it. Used
+   * by SentenceAccumulator to place late translation responses on the right
+   * sentence chunk.
+   */
+  segmentIndex?: number;
 }
 
 export interface SttErrorEvent {
