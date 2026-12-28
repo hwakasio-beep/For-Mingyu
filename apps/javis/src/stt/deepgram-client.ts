@@ -7,9 +7,26 @@ import type {
 } from './types.ts';
 import type { SttEngine } from '../types/app-state.ts';
 import { sanitizeMessage } from '../security/masking.ts';
+import { toExactPcmArrayBuffer } from './pcm-buffer.ts';
 
 export const DEEPGRAM_WS_BASE_URL = 'wss://api.deepgram.com/v1/listen';
 export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+
+/**
+ * Resolves the Deepgram `language` query parameter from the selected mode or
+ * an explicit language hint.
+ * - Presentation mode is English only -> `en`.
+ * - Conversation mode with no explicit source language -> `multi` (nova-3
+ *   multilingual / code-switching across en/ja/zh/ko).
+ * - An explicit selected language (e.g. `ja`, `zh`, `ko`, `en`) wins.
+ */
+export function resolveDeepgramLanguage(mode: SttClientConfig['mode'], language?: string): string {
+  const normalized = typeof language === 'string' ? language.trim().toLowerCase() : '';
+  if (normalized && normalized !== 'auto' && normalized !== 'unknown') {
+    return normalized;
+  }
+  return mode === 'presentation' ? 'en' : 'multi';
+}
 
 const WS_OPEN_STATE = 1;
 
@@ -94,13 +111,11 @@ export class DeepgramSttClient implements SttStreamingClient {
     url.searchParams.set('interim_results', 'true');
     url.searchParams.set('smart_format', 'true');
 
-    if (config.mode === 'presentation') {
-      url.searchParams.set('language', 'en');
-    } else {
-      // Deepgram streaming does not support detect_language=true; nova-3 uses language=multi
-      // for multilingual / code-switching conversation mode.
-      url.searchParams.set('language', 'multi');
-    }
+    // Language hint: presentation is English-only; conversation uses nova-3
+    // `language=multi` for multilingual code-switching unless an explicit
+    // selected source language is supplied. Never send detect_language (not
+    // supported on Deepgram streaming).
+    url.searchParams.set('language', resolveDeepgramLanguage(config.mode, config.language));
 
     // Browser WebSocket authentication: pass ['token', apiKey] as subprotocol
     const endpointUrl = url.toString();
@@ -198,13 +213,7 @@ export class DeepgramSttClient implements SttStreamingClient {
     }
 
     try {
-      if (chunk instanceof Uint8Array) {
-        ws.send(chunk);
-      } else if (chunk instanceof ArrayBuffer) {
-        ws.send(chunk);
-      } else if (ArrayBuffer.isView(chunk)) {
-        ws.send(chunk.buffer);
-      }
+      ws.send(toExactPcmArrayBuffer(chunk));
     } catch {
       // Chunk drop on transient socket error
     }

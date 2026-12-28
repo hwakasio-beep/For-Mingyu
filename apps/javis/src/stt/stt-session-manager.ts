@@ -68,6 +68,8 @@ export class SttSessionManager {
   private _engine: SttEngine = 'soniox';
   private _mode: AppMode = 'presentation';
   private _keys: ApiKeys = { soniox: '', deepgram: '', gemini: '' };
+  private _targetLanguage: string = 'ko';
+  private _language: string | undefined;
   private _isRunning = false;
 
   private _currentClient: SttStreamingClient | null = null;
@@ -165,10 +167,14 @@ export class SttSessionManager {
     mode: AppMode;
     keys: ApiKeys;
     targetLanguage?: string;
+    /** Explicit source-language hint (ISO code or 'multi'); defaults by mode. */
+    language?: string;
   }): Promise<{ success: boolean; guideMessage?: string }> {
     this._engine = params.engine;
     this._mode = params.mode;
     this._keys = params.keys;
+    this._targetLanguage = params.targetLanguage ?? 'ko';
+    this._language = params.language;
 
     // 1. Mandatory Early Key Check (Zero socket connections if keys missing)
     const keyCheck = validateApiKeysForStart(this._engine, this._keys);
@@ -248,6 +254,9 @@ export class SttSessionManager {
     const clientConfig: SttClientConfig = {
       apiKey,
       mode: this._mode,
+      targetLanguage: this._targetLanguage || 'ko',
+      // Always pass an explicit language hint matching the selected mode/language.
+      language: this._language ?? (this._mode === 'presentation' ? 'en' : 'multi'),
       translationHook: this._translationHook,
     };
 

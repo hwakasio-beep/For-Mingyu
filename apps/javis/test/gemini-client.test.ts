@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   GeminiApiClient,
   PRESENTATION_OFF_SCRIPT_FALLBACK,
+  GEMINI_MAX_OUTPUT_TOKENS,
+  GEMINI_MALFORMED_RESPONSE_MESSAGE,
+  buildThinkingConfig,
 } from '../src/gemini/gemini-client.ts';
 
 function createMockFetch(jsonResponse: unknown, status = 200, ok = true): typeof fetch {
@@ -543,5 +546,189 @@ test('GeminiApiClient: omits knowledge block and keeps script-only grounding whe
   assert.equal(capturedPrompt.includes('Reference work knowledge'), false);
   assert.ok(capturedSystem.includes('provided presentation script.'));
   assert.equal(capturedSystem.includes('reference work knowledge'), false);
+});
+
+test('GeminiApiClient: sends 1024 maxOutputTokens and thinkingBudget 0 for gemini-2.5-flash', async () => {
+  let capturedBody: any = null;
+  const mockResponse = {
+    candidates: [
+      { content: { parts: [{ text: JSON.stringify({ line1: 'Yes.', line2: 'No.' }) }] } },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    capturedBody = JSON.parse(String(init?.body));
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const client = new GeminiApiClient({ apiKey: 'secret_gemini_key_123', fetchFn: spyFetch });
+  await client.generateConversationSuggestions('Can we start?', 'en');
+
+  assert.equal(GEMINI_MAX_OUTPUT_TOKENS, 1024);
+  assert.equal(capturedBody.generationConfig.maxOutputTokens, 1024);
+  assert.deepEqual(capturedBody.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+});
+
+test('GeminiApiClient: thinkingConfig matches model support (2.5 Flash budget 0, 2.5 Pro omitted, Gemini 3.8 Flash thinkingLevel low)', async () => {
+  assert.deepEqual(buildThinkingConfig('gemini-2.5-flash'), { thinkingBudget: 0 });
+  assert.deepEqual(buildThinkingConfig('gemini-2.5-flash-lite'), { thinkingBudget: 0 });
+  assert.equal(buildThinkingConfig('gemini-2.5-pro'), null);
+  assert.deepEqual(buildThinkingConfig('gemini-3.8-flash'), { thinkingLevel: 'low' });
+  assert.equal('thinkingBudget' in (buildThinkingConfig('gemini-3.8-flash') ?? {}), false);
+  assert.deepEqual(buildThinkingConfig('gemini-3.1-pro-preview'), { thinkingLevel: 'low' });
+  assert.equal(buildThinkingConfig('unknown-model'), null);
+
+  const bodies: any[] = [];
+  const mockResponse = {
+    candidates: [
+      { content: { parts: [{ text: JSON.stringify({ line1: 'Yes.', line2: 'No.' }) }] } },
+    ],
+  };
+  const spyFetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return {
+      status: 200,
+      ok: true,
+      json: async () => mockResponse,
+      text: async () => JSON.stringify(mockResponse),
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  const proClient = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    model: 'gemini-2.5-pro',
+    fetchFn: spyFetch,
+  });
+  await proClient.generateConversationSuggestions('Ready?', 'en');
+  assert.equal(bodies[0].generationConfig.maxOutputTokens, 1024);
+  assert.equal('thinkingConfig' in bodies[0].generationConfig, false);
+
+  const g3Client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    model: 'gemini-3.8-flash',
+    fetchFn: spyFetch,
+  });
+  await g3Client.generateConversationSuggestions('Ready?', 'en');
+  assert.deepEqual(bodies[1].generationConfig.thinkingConfig, { thinkingLevel: 'low' });
+});
+
+test('GeminiApiClient: malformed responses (missing candidates, empty parts, truncated/non-JSON) are guarded with safe Korean error', async () => {
+  const malformedMessage = (err: Error): boolean => {
+    assert.equal(err.message, GEMINI_MALFORMED_RESPONSE_MESSAGE);
+    assert.equal(err.message.includes('secret_gemini_key_123'), false);
+    return true;
+  };
+
+  // 1) Missing candidates field
+  let client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: createMockFetch({}),
+  });
+  await assert.rejects(
+    async () => {
+      // @ts-expect-error accessing private execute
+      await client['executeGenerateContent']('x', {});
+    },
+    malformedMessage
+  );
+  assert.deepEqual(await client.generateConversationSuggestions('Is it ready?', 'en'), ['', '']);
+  const presMissing = await client.generatePresentationAnswer('Is it ready?');
+  assert.equal(presMissing.koreanMeaning, '질문 감지됨');
+  assert.equal(presMissing.recommendedAnswer, PRESENTATION_OFF_SCRIPT_FALLBACK);
+  assert.equal(presMissing.isGrounded, false);
+  assert.equal(await client.translateToKorean('Hello there'), 'Hello there');
+
+  // 2) Empty parts
+  client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: createMockFetch({ candidates: [{ content: { parts: [] } }] }),
+  });
+  await assert.rejects(
+    async () => {
+      // @ts-expect-error accessing private execute
+      await client['executeGenerateContent']('x', {});
+    },
+    malformedMessage
+  );
+  assert.deepEqual(await client.generateConversationSuggestions('Ready?', 'en'), ['', '']);
+
+  // 3) Truncated / non-JSON text payload
+  client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: createMockFetch({
+      candidates: [{ content: { parts: [{ text: '{"line1":"Yes' }] } }],
+    }),
+  });
+  await assert.rejects(
+    async () => {
+      // @ts-expect-error accessing private execute
+      await client['executeGenerateContent']('x', {});
+    },
+    malformedMessage
+  );
+  assert.deepEqual(await client.generateConversationSuggestions('Ready?', 'en'), ['', '']);
+  assert.equal(await client.translateToKorean('Original text'), 'Original text');
+
+  // 4) Valid JSON but not an object (schema mismatch)
+  client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: createMockFetch({
+      candidates: [{ content: { parts: [{ text: '"just a string"' }] } }],
+    }),
+  });
+  await assert.rejects(
+    async () => {
+      // @ts-expect-error accessing private execute
+      await client['executeGenerateContent']('x', {});
+    },
+    malformedMessage
+  );
+
+  // 5) Non-JSON HTTP body (e.g. gateway HTML page)
+  const badBodyFetch = (async () => {
+    return {
+      status: 200,
+      ok: true,
+      json: async () => {
+        throw new SyntaxError('Unexpected token < in JSON');
+      },
+      text: async () => '<html>bad gateway</html>',
+    } as unknown as Response;
+  }) as typeof fetch;
+  const badBodyClient = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: badBodyFetch,
+  });
+  await assert.rejects(
+    async () => {
+      // @ts-expect-error accessing private execute
+      await badBodyClient['executeGenerateContent']('x', {});
+    },
+    malformedMessage
+  );
+  assert.deepEqual(await badBodyClient.generateConversationSuggestions('Ready?', 'en'), ['', '']);
+
+  // 6) Thought parts are skipped and multiple text parts are joined
+  client = new GeminiApiClient({
+    apiKey: 'secret_gemini_key_123',
+    fetchFn: createMockFetch({
+      candidates: [
+        {
+          content: {
+            parts: [
+              { text: 'internal reasoning that must be ignored', thought: true },
+              { text: '{"line1":' },
+              { text: '"Sure.","line2":"Later."}' },
+            ],
+          },
+        },
+      ],
+    }),
+  });
+  assert.deepEqual(await client.generateConversationSuggestions('Ready?', 'en'), ['Sure.', 'Later.']);
 });
 

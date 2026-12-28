@@ -113,9 +113,11 @@ test('G2MicrophoneBridge: handles missing bridge runtime with 1-line guidance', 
 
 test('G2MicrophoneBridge: calls createStartUpPageContainer before audioControl(true) for hardware readiness', async () => {
   const callOrder: string[] = [];
+  let capturedContainer: any = null;
   const mockBridge: EvenAppAudioBridgeLike = {
-    async createStartUpPageContainer() {
+    async createStartUpPageContainer(container: unknown) {
       callOrder.push('createStartUpPageContainer');
+      capturedContainer = container;
       return { errCode: 0 };
     },
     async audioControl(isOpen: boolean) {
@@ -132,4 +134,45 @@ test('G2MicrophoneBridge: calls createStartUpPageContainer before audioControl(t
 
   assert.equal(started, true);
   assert.deepEqual(callOrder, ['createStartUpPageContainer', 'audioControl:true']);
+
+  // The default startup page is a valid 576x288 text container (not an empty object),
+  // otherwise createStartUpPageContainer returns invalid on real glasses.
+  assert.ok(capturedContainer);
+  assert.equal(capturedContainer.containerTotalNum, 1);
+  assert.equal(capturedContainer.textObject.length, 1);
+  assert.equal(capturedContainer.textObject[0].width, 576);
+  assert.equal(capturedContainer.textObject[0].height, 288);
+  assert.equal(capturedContainer.textObject[0].isEventCapture, 1);
+});
+
+test('G2MicrophoneBridge: awaits an injected ensureStartupPage hook instead of creating its own startup page', async () => {
+  const callOrder: string[] = [];
+  let ownCreateCalls = 0;
+  const mockBridge: EvenAppAudioBridgeLike = {
+    async createStartUpPageContainer() {
+      ownCreateCalls += 1;
+      callOrder.push('ownCreateStartUpPageContainer');
+      return 0;
+    },
+    async audioControl(isOpen: boolean) {
+      callOrder.push(`audioControl:${isOpen}`);
+      return true;
+    },
+    onEvenHubEvent() {
+      return () => {};
+    },
+  };
+
+  const bridge = new G2MicrophoneBridge({
+    bridge: mockBridge,
+    ensureStartupPage: async () => {
+      callOrder.push('ensureStartupPage');
+      return true;
+    },
+  });
+  const started = await bridge.start();
+
+  assert.equal(started, true);
+  assert.equal(ownCreateCalls, 0, 'startup page must be owned by the glasses display adapter');
+  assert.deepEqual(callOrder, ['ensureStartupPage', 'audioControl:true']);
 });

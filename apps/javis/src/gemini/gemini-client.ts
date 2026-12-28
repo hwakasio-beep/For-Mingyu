@@ -4,6 +4,29 @@ import type { SupportedQuestionLanguage } from '../core/question-detector.ts';
 export const GEMINI_API_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const DEFAULT_REQUEST_TIMEOUT_MS = 4000;
+/** Concise 2-line JSON answers fit easily; 1024 avoids truncation. */
+export const GEMINI_MAX_OUTPUT_TOKENS = 1024;
+/** Safe Korean error when Gemini returns an unparseable / malformed payload. */
+export const GEMINI_MALFORMED_RESPONSE_MESSAGE = 'Gemini 응답을 해석하지 못했습니다.';
+
+/**
+ * Builds generationConfig.thinkingConfig for the selected model.
+ * - Gemini 2.5 Flash / Flash-Lite support thinkingBudget: 0 (thinking off),
+ *   so internal thinking never eats the answer budget or adds latency.
+ * - Gemini 2.5 Pro cannot disable thinking (budget 0 -> 400) -> omitted.
+ * - Gemini 3+ models deprecated thinkingBudget; use thinkingLevel 'low',
+ *   which every Gemini 3.x model supports (including gemini-3.8-flash).
+ */
+export function buildThinkingConfig(model: string): Record<string, unknown> | null {
+  const normalized = model.trim().toLowerCase();
+  if (normalized.startsWith('gemini-2.5')) {
+    return /(^|[-_/])pro([-_/]|$)/.test(normalized) ? null : { thinkingBudget: 0 };
+  }
+  if (/^gemini-(?:[3-9]|[1-9]\d+)(?:[.\-_/]|$)/.test(normalized)) {
+    return { thinkingLevel: 'low' };
+  }
+  return null;
+}
 
 export const PRESENTATION_OFF_SCRIPT_FALLBACK =
   'Good question — let me follow up after the talk.';
@@ -69,14 +92,49 @@ interface GeminiContentResponse {
     content?: {
       parts?: Array<{
         text?: string;
+        thought?: boolean;
       }>;
     };
+    finishReason?: string;
   }>;
+  promptFeedback?: {
+    blockReason?: string;
+  };
   error?: {
     code?: number;
     message?: string;
     status?: string;
   };
+}
+
+/**
+ * Defensively extracts the model answer text from a Gemini response.
+ * Skips thought parts (thought: true) and joins multiple text parts.
+ */
+function extractCandidateText(json: GeminiContentResponse | null | undefined): string | null {
+  if (!json || typeof json !== 'object') {
+    return null;
+  }
+  const candidates = json.candidates;
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    return null;
+  }
+  const parts = candidates[0]?.content?.parts;
+  if (!Array.isArray(parts) || parts.length === 0) {
+    return null;
+  }
+
+  const textParts: string[] = [];
+  for (const part of parts) {
+    if (!part || typeof part !== 'object') continue;
+    if (part.thought === true) continue;
+    if (typeof part.text === 'string' && part.text.length > 0) {
+      textParts.push(part.text);
+    }
+  }
+
+  const joined = textParts.join('').trim();
+  return joined.length > 0 ? joined : null;
 }
 
 export class GeminiApiClient {
@@ -147,6 +205,17 @@ export class GeminiApiClient {
       controller.abort();
     }, this._timeoutMs);
 
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.1,
+      maxOutputTokens: GEMINI_MAX_OUTPUT_TOKENS,
+      responseMimeType: 'application/json',
+      responseSchema: schema,
+    };
+    const thinkingConfig = buildThinkingConfig(this._model);
+    if (thinkingConfig) {
+      generationConfig.thinkingConfig = thinkingConfig;
+    }
+
     const bodyPayload: Record<string, unknown> = {
       contents: [
         {
@@ -154,12 +223,7 @@ export class GeminiApiClient {
           parts: [{ text: prompt }],
         },
       ],
-      generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 256,
-        responseMimeType: 'application/json',
-        responseSchema: schema,
-      },
+      generationConfig,
     };
 
     if (systemInstruction) {
@@ -186,18 +250,42 @@ export class GeminiApiClient {
         );
       }
 
-      const json = (await response.json()) as GeminiContentResponse;
+      let json: GeminiContentResponse;
+      try {
+        json = (await response.json()) as GeminiContentResponse;
+      } catch {
+        throw new Error(GEMINI_MALFORMED_RESPONSE_MESSAGE);
+      }
+
+      if (!json || typeof json !== 'object') {
+        throw new Error(GEMINI_MALFORMED_RESPONSE_MESSAGE);
+      }
+
       if (json.error) {
         const msg = json.error.message || 'Gemini API returned an error';
         throw new Error(sanitizeMessage(msg, [this._apiKey]));
       }
 
-      const candidateText = json.candidates?.[0]?.content?.parts?.[0]?.text;
+      // Guards: missing candidates / empty parts / thought-only parts /
+      // truncated (non-JSON) payloads all surface a safe Korean error that the
+      // public methods turn into their documented fallbacks.
+      const candidateText = extractCandidateText(json);
       if (!candidateText) {
-        return null;
+        throw new Error(GEMINI_MALFORMED_RESPONSE_MESSAGE);
       }
 
-      return JSON.parse(candidateText) as T;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(candidateText);
+      } catch {
+        throw new Error(GEMINI_MALFORMED_RESPONSE_MESSAGE);
+      }
+
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error(GEMINI_MALFORMED_RESPONSE_MESSAGE);
+      }
+
+      return parsed as T;
     } catch (err: unknown) {
       if ((err as Error)?.name === 'AbortError') {
         throw new Error(`Gemini request timed out after ${this._timeoutMs}ms.`);
