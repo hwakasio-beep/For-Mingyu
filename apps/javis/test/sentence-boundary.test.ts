@@ -5,20 +5,14 @@ import {
   splitAtClauseBoundaries,
   splitSentences,
 } from '../src/core/sentence.ts';
-import {
-  paginateScript,
-  wrapText,
-} from '../src/core/text-wrap.ts';
-import { G2_DISPLAY } from '../src/core/display-constants.ts';
+import { paginateScript } from '../src/core/text-wrap.ts';
 import {
   renderPresentationNormal,
   renderConversation,
 } from '../src/core/display-model.ts';
 import { renderG2DisplayHtml } from '../src/ui/g2-preview-view.ts';
-import { formatGlassesFrame } from '../src/display/g2-glasses-bridge.ts';
+import { buildGlassesFrame, formatGlassesFrame } from '../src/display/g2-glasses-bridge.ts';
 import { PresentationScriptSession } from '../src/remote/remote-controller.ts';
-
-const BUDGET = G2_DISPLAY.CHARS_PER_LINE_EN_DEFAULT;
 
 function squash(text: string): string {
   return text.replace(/\s+/g, '');
@@ -76,153 +70,158 @@ test('isSentenceComplete / splitAtClauseBoundaries basics', () => {
   ]);
 });
 
-test('paginateScript: splits ONLY at complete sentence boundaries — never slices a sentence across pages', () => {
+test('paginateScript (v0.1.4): groups EXACTLY 4 complete sentences per page — never slices a sentence', () => {
   const script = [
     'First sentence is short and clear.',
     'Second sentence has enough words to wrap onto two lines on the glasses screen without any cut.',
     'Third sentence also has enough words to wrap onto two lines and remain whole on its own page.',
-    'Fourth sentence closes the talk.',
+    'Fourth sentence closes the first page of the talk.',
+    'Fifth sentence opens the second page.',
+    'Sixth sentence keeps the page flowing for the audience.',
+    'Seventh sentence stays whole on the glasses.',
+    'Eighth sentence completes the second page.',
+    'Ninth sentence is the final remaining sentence on its own page.',
   ].join('\n');
 
-  const pages = paginateScript(script, 3);
-  const allLines = pages.flat();
-  const wrappedText = allLines.join(' ');
+  const pages = paginateScript(script);
 
-  // Every sentence appears COMPLETELY inside exactly one page.
-  for (const sentence of splitSentences(script)) {
-    const owningPages = pages.filter((page) => page.join(' ').includes(sentence.slice(0, 18)));
-    assert.equal(owningPages.length, 1, `sentence must live in exactly one page: ${sentence}`);
-    assert.ok(
-      owningPages[0].join(' ').includes(sentence.replace(/\s+/g, ' ').slice(0, -1)),
-      `page must contain the whole sentence: ${sentence}`
+  assert.equal(pages.length, 3, '9 sentences → 4 + 4 + 1 pages');
+  assert.equal(pages[0].length, 4);
+  assert.equal(pages[1].length, 4);
+  assert.equal(pages[2].length, 1);
+
+  const allSentences = splitSentences(script);
+  assert.equal(allSentences.length, 9);
+
+  // Every sentence appears COMPLETELY inside exactly one page, in order.
+  allSentences.forEach((sentence, index) => {
+    const pageIndex = Math.floor(index / 4);
+    assert.equal(
+      pages[pageIndex].includes(sentence),
+      true,
+      `sentence ${index + 1} must be whole on page ${pageIndex + 1}: ${sentence}`
     );
-  }
-  assert.equal(pages.length >= 2, true);
+  });
+  assert.deepEqual(pages.flat(), allSentences);
+
   for (const page of pages) {
-    assert.ok(page.length <= 3, 'normal pages keep 3 current lines + 1 preview line');
-    assert.equal(page.some((line) => line.includes('…')), false);
+    assert.ok(page.length >= 1 && page.length <= 4, 'each page holds 1–4 complete sentences');
+    assert.equal(page.some((sentence) => sentence.includes('…')), false, 'no ellipsis anywhere');
+    assert.equal(page.some((sentence) => sentence.includes('...')), false, 'no three-dot truncation');
   }
-  assert.equal(
-    pages.flat().every((line) => wrapText(line, { maxBudget: BUDGET }).length === 1),
-    true
-  );
-  assert.equal(squash(wrappedText), squash(script.replace(/\n/g, ' ')));
+  assert.equal(squash(pages.flat().join(' ')), squash(script));
 });
 
-test('paginateScript: a sentence that wraps to 4 lines stays INTACT on a single full-screen page (no ellipsis, no preview)', () => {
-  // Craft one sentence that wraps to exactly 4 lines at 36 chars/line.
+test('paginateScript (v0.1.4): abbreviations and decimals never create false page breaks', () => {
+  const script =
+    'Mr. Smith met Dr. Lee at 3.14 p.m. in the U.S. campus. ' +
+    'They reviewed the demo. ' +
+    'Approx. 40 people attended. ' +
+    'The talk ended with applause. ' +
+    'Next page begins here.';
+  const pages = paginateScript(script);
+
+  assert.deepEqual(pages[0], [
+    'Mr. Smith met Dr. Lee at 3.14 p.m. in the U.S. campus.',
+    'They reviewed the demo.',
+    'Approx. 40 people attended.',
+    'The talk ended with applause.',
+  ]);
+  assert.deepEqual(pages[1], ['Next page begins here.']);
+});
+
+test('paginateScript (v0.1.4): a single very long sentence stays INTACT (never sliced, truncated or ellipsized)', () => {
+  // One sentence that would wrap onto many 36-char lines — the old code
+  // clause/word-sliced it across pages; v0.1.4 must keep it whole.
   const sentence =
-    'We are shipping a complete sentence display that keeps every single word together on one full screen without any truncation at all.';
-  const wrapped = wrapText(sentence, { maxBudget: BUDGET });
-  // Sanity: this fixture needs a 4-line sentence; adjust if wording changes.
-  assert.equal(wrapped.length >= 4, true);
-
+    'The first clause explains the system design in detail, the second clause describes how every page is debounced with zero jitter, and the final clause promises that no sentence is ever sliced in the middle.';
   const script = `Short opener sentence goes here.\n${sentence}\nShort closer.`;
-  const pages = paginateScript(script, 3);
-  const longPage = pages.find((p) => p.join(' ').includes('We are shipping'));
 
-  assert.ok(longPage, 'the long sentence must be on its own page');
-  assert.equal(longPage!.join(' ').includes('…'), false, 'no ellipsis truncation');
-  assert.equal(
-    squash(longPage!.join(' ')),
-    squash(sentence),
-    'the entire sentence must be intact on that one page'
-  );
-  assert.equal(longPage!.length, 4, 'a 4-line sentence uses the full 4-line screen');
+  const pages = paginateScript(script);
+  assert.equal(pages.length, 1);
+  assert.equal(pages[0].length, 3);
+  assert.equal(pages[0][1], sentence, 'the long sentence is kept whole, character for character');
+  assert.equal(pages[0].some((s) => s.includes('…')), false);
 
-  // Page rendering: 4 bright lines, no preview line, exactly 4 total lines.
+  // Rendering the page keeps the long sentence on one line entry (the phone
+  // preview wraps it visually and the G2 container wraps it natively).
   const session = new PresentationScriptSession(script);
-  while (!session.getDisplayState().pageLines!.join(' ').includes('We are shipping')) {
-    assert.equal(session.nextPage(), true);
-  }
   const state = session.getDisplayState('connected');
   const vm = renderPresentationNormal(state);
   assert.equal(vm.previewLine, null);
-  assert.equal(vm.currentLines.length, 4);
-  assert.equal(vm.totalLines.length, 4);
-  assert.equal(vm.totalLines.every((l) => l.tone === 'final'), true);
-  assert.equal(
-    squash(vm.totalLines.map((l) => l.text).join(' ')),
-    squash(sentence)
-  );
+  assert.equal(vm.currentLines.length, 3);
+  assert.equal(vm.totalLines[1].text, sentence);
+  assert.equal(vm.totalLines.some((l) => l.text.includes('…')), false);
 
-  // Phone preview: no preview divider row, all 4 lines shown.
   const html = renderG2DisplayHtml(vm);
   assert.equal(html.includes('border-top:1px dashed'), false);
-  for (const line of vm.totalLines) {
-    assert.ok(html.includes(line.text));
+  for (const sentenceText of pages[0]) {
+    assert.ok(html.includes(sentenceText));
   }
+  // The phone preview scrolls instead of clipping tall 4-sentence pages.
+  assert.ok(html.includes('overflow-y:auto'));
+  assert.equal(html.includes('overflow:hidden'), false);
+  assert.equal(html.includes('text-overflow:ellipsis'), false);
 
-  // Glasses payload gets exactly the 4 intact lines.
-  const frame = formatGlassesFrame(vm);
-  assert.equal(frame.split('\n').length, 4);
-  assert.equal(squash(frame), squash(sentence));
+  // Hardware frame: full-screen container content keeps the whole sentence.
+  const frame = buildGlassesFrame(vm);
+  assert.equal(frame.layout, 'full');
+  assert.equal(squash(frame.upper), squash(pages[0].join(' ')));
+  assert.equal(formatGlassesFrame(vm).includes(sentence), true);
 });
 
-test('paginateScript: a sentence longer than 4 lines splits at clause boundaries / whole words without ellipsis or mid-word cuts', () => {
-  const clauseSentence =
-    'The first clause explains the system design in detail, the second clause describes how every page is debounced with zero jitter, and the final clause promises that no sentence is ever sliced in the middle.';
-  const clausePages = paginateScript(clauseSentence, 3);
-  assert.ok(clausePages.length >= 2);
-  for (const page of clausePages) {
-    assert.ok(page.length <= 4);
-    assert.equal(page.some((l) => l.includes('…')), false);
-  }
-  // Page 1 must end on a clause boundary (comma/semicolon/dash), not mid-phrase.
-  assert.equal(clausePages[0][clausePages[0].length - 1].endsWith(','), true);
-  assert.equal(squash(clausePages.flat().join(' ')), squash(clauseSentence));
+test('PresentationScriptSession: 4-sentence pages, page numbers and navigation (no preview line)', () => {
+  const sentences = Array.from({ length: 9 }, (_, i) => `Sentence number ${i + 1} for the session test.`);
+  const session = new PresentationScriptSession(sentences.join(' '));
+  assert.equal(session.getTotalPages(), 3);
 
-  const noClause =
-    'This single sentence has no punctuation at all and keeps going and going across many lines on the small glasses screen so the paginator has to move whole words onto the next page without ever cutting a word in half or adding an ellipsis anywhere';
-  const pages = paginateScript(noClause, 3);
-  assert.ok(pages.length >= 2);
-  assert.equal(pages.some((p) => p.some((l) => l.includes('…'))), false);
-  assert.equal(squash(pages.flat().join(' ')), squash(noClause));
-  // No word was split across pages: every original word survives intact.
-  const pageWords = new Set(pages.flat().flatMap((l) => l.split(/\s+/)));
-  for (const word of noClause.split(/\s+/)) {
-    assert.equal(pageWords.has(word), true, `word must remain whole: ${word}`);
-  }
-  for (const page of pages) {
-    for (const line of page) {
-      assert.ok(wrapText(line, { maxBudget: BUDGET }).length <= 1);
-      assert.ok(line.length <= BUDGET, `line exceeds 36-char budget: "${line}"`);
-    }
-  }
-});
-
-test('PresentationScriptSession: sentence pages, preview line, page numbers and navigation', () => {
-  const script = [
-    'Good morning team and welcome to the JAVIS presentation.',
-    'Today we introduce our minimal display teleprompter for Even G2 smart glasses.',
-    'Thank you for joining our demonstration today.',
-  ].join('\n');
-  const session = new PresentationScriptSession(script);
   const first = session.getDisplayState('connected');
-
   assert.equal(first.pageNumber, 1);
-  assert.equal(first.totalPages, session.getTotalPages());
-  assert.ok(first.pageLines && first.pageLines.length >= 1 && first.pageLines.length <= 3);
-  assert.ok(first.pageLines![0].startsWith('Good morning team'));
-  // Preview line is the first line of the next page (dim preview of the next sentence).
-  assert.equal(first.previewLine, session.getPages()[1][0]);
+  assert.equal(first.totalPages, 3);
+  assert.deepEqual(first.pageLines, sentences.slice(0, 4));
+  assert.equal(first.previewLine, null);
+  assert.equal(first.currentLineIndex, 0);
+
   assert.equal(session.nextPage(), true);
   const second = session.getDisplayState('connected');
   assert.equal(second.pageNumber, 2);
+  assert.deepEqual(second.pageLines, sentences.slice(4, 8));
+  assert.equal(second.previewLine, null);
+
+  assert.equal(session.nextPage(), true);
+  const third = session.getDisplayState('connected');
+  assert.deepEqual(third.pageLines, sentences.slice(8));
+  assert.equal(session.nextPage(), false);
+
+  assert.equal(session.prevPage(), true);
+  assert.equal(session.getCurrentPageIndex(), 1);
   assert.equal(session.prevPage(), true);
   assert.equal(session.getCurrentPageIndex(), 0);
+  assert.equal(session.prevPage(), false);
 });
 
-test('renderPresentationNormal: legacy state (no pageLines) keeps 3 current + 1 preview behaviour', () => {
+test('renderPresentationNormal: legacy state (no pageLines) paginates 4 sentences per page', () => {
+  const sentences = Array.from({ length: 5 }, (_, i) => `Sentence ${i + 1}.`);
   const vm = renderPresentationNormal({
     mode: 'presentation',
-    scriptLines: ['Line one.', 'Line two.', 'Line three.', 'Line four.'],
+    scriptLines: sentences,
     currentLineIndex: 0,
     connectionStatus: 'connected',
   });
-  assert.equal(vm.currentLines.length, 3);
-  assert.equal(vm.previewLine?.text, 'Line four.');
+  assert.equal(vm.currentLines.length, 4);
+  assert.deepEqual(vm.currentLines.map((l) => l.text), sentences.slice(0, 4));
+  assert.equal(vm.previewLine, null);
   assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.totalPages, 2);
+
+  const secondPage = renderPresentationNormal({
+    mode: 'presentation',
+    scriptLines: sentences,
+    currentLineIndex: 4,
+    connectionStatus: 'connected',
+  });
+  assert.deepEqual(secondPage.currentLines.map((l) => l.text), [sentences[4]]);
+  assert.equal(secondPage.pageNumber, 2);
 });
 
 test('Sentence-boundary discipline in Conversation: overflowing multi-sentence text drops whole trailing sentences (no mid-sentence ellipsis)', () => {

@@ -4,7 +4,9 @@
  * - 576x288 px total resolution.
  * - Monochromatic green OLED optics (near-black background for waveguide clarity and battery efficiency).
  * - Safe margins to prevent optical edge clipping.
- * - Exactly 4 lines total for all modes with zero cut-off and zero overlapping.
+ * - Presentation mode (v0.1.4): exactly 4 complete sentences per page, shown whole
+ *   (never sliced / truncated / ellipsized).
+ * - Conversation / Q&A preview: 4 visual lines on the 576×288 phone preview.
  */
 
 export const G2_DISPLAY = {
@@ -24,7 +26,11 @@ export const G2_DISPLAY = {
   CHARS_PER_LINE_KO_MAX: 22,
   CHARS_PER_LINE_KO_DEFAULT: 20,
 
-  // Presentation layout: 3 current lines + 1 preview line = 4 lines
+  // Presentation layout (v0.1.4): 4 complete sentences per page — never sliced.
+  // A page holds sentences 1–4, then 5–8, etc. (the last page holds 1–4).
+  PRESENTATION_SENTENCES_PER_PAGE: 4,
+
+  // Legacy preview constants kept for the conversation/Q&A 4-line phone preview.
   PRESENTATION_CURRENT_LINES: 3,
   PRESENTATION_PREVIEW_LINES: 1,
   PRESENTATION_TOTAL_LINES: 4,
@@ -64,6 +70,7 @@ export const G2_PALETTE = {
 
 export const G2_TYPOGRAPHY = {
   headerPx: 14,
+  presentationSentencePx: 18,
   presentationCurrentPx: 26,
   presentationPreviewPx: 20,
   qaScriptPx: 20,

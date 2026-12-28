@@ -613,15 +613,22 @@ test('companion-view UI: 2-slot learning card turns amber → green, shows raw r
     btnTest.on_click(); // turn test mode off
 
     // 5) A learned remote button dismisses the Q&A overlay WITHOUT skipping the page.
+    // v0.1.4: each page holds 4 complete sentences, so use a 9-sentence script to
+    // have three pages and verify the one-page advance after dismiss.
+    scriptSession.setScript(
+      Array.from({ length: 9 }, (_, i) => `Remote test sentence number ${i + 1}.`).join(' ')
+    );
+    assert.equal(scriptSession.getTotalPages(), 3);
+    assert.equal(scriptSession.getCurrentPageIndex(), 0);
     await qaManager.handleTranscript({ text: 'What are the main benefits?', isFinal: true });
     assert.equal(qaManager.isOverlayActive(), true);
     await wait(300);
     dispatchKey('ArrowDown');
     assert.equal(qaManager.isOverlayActive(), false);
-    assert.equal(scriptSession.getCurrentPageIndex(), 1, 'dismiss must not also advance the page');
+    assert.equal(scriptSession.getCurrentPageIndex(), 0, 'dismiss must not also advance the page');
     await wait(300);
     dispatchKey('ArrowDown');
-    assert.equal(scriptSession.getCurrentPageIndex(), 2);
+    assert.equal(scriptSession.getCurrentPageIndex(), 1);
 
     // 6) 기본값으로 복원 clears bindings from localStorage and UI returns to default.
     const btnReset = container.querySelector('#btnRemoteResetDefaults') as any;

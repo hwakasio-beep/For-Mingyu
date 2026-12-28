@@ -90,17 +90,37 @@ test('wrapText: exact fit within maxLines does NOT add a premature ellipsis; ove
   assert.ok(over[1].endsWith('…'));
 });
 
-test('paginateScript: chunks lines into 3-line presentation pages', () => {
-  const script = [
+test('paginateScript: v0.1.4 groups 4 complete sentences per page without slicing', () => {
+  const sentences = [
     'Line 1 of our presentation slide.',
     'Line 2 detailing system core.',
     'Line 3 explaining user benefits.',
     'Line 4 demonstrating demo run.',
     'Line 5 concluding the remarks.',
-  ].join('\n');
+    'Line 6 of the next page.',
+    'Line 7 keeping the rhythm.',
+    'Line 8 closing the topic.',
+    'Line 9 the very last sentence.',
+  ];
+  const script = sentences.join('\n');
 
-  const pages = paginateScript(script, 3);
-  assert.equal(pages.length, 2);
-  assert.equal(pages[0].length, 3);
-  assert.equal(pages[1].length, 2);
+  const pages = paginateScript(script);
+  assert.equal(pages.length, 3);
+  assert.deepEqual(pages[0], sentences.slice(0, 4));
+  assert.deepEqual(pages[1], sentences.slice(4, 8));
+  assert.deepEqual(pages[2], sentences.slice(8));
+  // Nothing is wrapped, sliced or ellipsized.
+  for (const page of pages) {
+    for (const sentence of page) {
+      assert.equal(sentences.includes(sentence), true);
+      assert.equal(sentence.includes('…'), false);
+    }
+  }
+
+  // A 15-sentence script → 4 + 4 + 4 + 3.
+  const fifteen = Array.from({ length: 15 }, (_, i) => `Sentence ${i + 1}.`).join(' ');
+  assert.deepEqual(
+    paginateScript(fifteen).map((p) => p.length),
+    [4, 4, 4, 3]
+  );
 });

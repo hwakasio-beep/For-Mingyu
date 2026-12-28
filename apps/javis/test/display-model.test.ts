@@ -34,17 +34,20 @@ test('MAX_LINES: 4-line 576×288 screen budget is unchanged', () => {
   assert.equal(G2_DISPLAY.HEIGHT, 288);
 });
 
-test('renderPresentationNormal: renders 3 current (final) + 1 preview (interim) = 4 lines', () => {
+test('renderPresentationNormal: v0.1.4 shows the page\'s 4 complete sentences — no preview line, no slicing', () => {
+  const sentences = [
+    'Line 1: Good morning everyone.',
+    'Line 2: Today we present JAVIS.',
+    'Line 3: An AI assistant on Even G2.',
+    'Line 4: Every page keeps four complete sentences.',
+  ];
   const state: PresentationDisplayState = {
     mode: 'presentation',
-    scriptLines: [
-      'Line 1: Good morning everyone.',
-      'Line 2: Today we present JAVIS.',
-      'Line 3: An AI assistant on Even G2.',
-      'Line 4: This is the preview line.',
-      'Line 5: Later in the presentation.',
-    ],
+    scriptLines: sentences,
     currentLineIndex: 0,
+    pageLines: sentences,
+    pageNumber: 1,
+    totalPages: 2,
     connectionStatus: 'connected',
     qaOverlay: null,
   };
@@ -53,28 +56,26 @@ test('renderPresentationNormal: renders 3 current (final) + 1 preview (interim) 
   assert.equal(vm.type, 'presentation-normal');
   assert.equal(vm.statusDot, '●');
 
-  // Exactly 3 current lines
-  assert.equal(vm.currentLines.length, 3);
-  assert.equal(vm.currentLines[0].text, 'Line 1: Good morning everyone.');
-  assert.equal(vm.currentLines[0].tone, 'final');
-  assert.equal(vm.currentLines[1].tone, 'final');
-  assert.equal(vm.currentLines[2].tone, 'final');
+  // Exactly the 4 complete sentences of the page, each final, nothing dropped.
+  assert.equal(vm.currentLines.length, 4);
+  assert.deepEqual(vm.currentLines.map((l) => l.text), sentences);
+  assert.equal(vm.currentLines.every((l) => l.tone === 'final'), true);
 
-  // 1 preview line
-  assert.ok(vm.previewLine !== null);
-  assert.equal(vm.previewLine?.text, 'Line 4: This is the preview line.');
-  assert.equal(vm.previewLine?.tone, 'interim');
+  // No dim preview line anymore.
+  assert.equal(vm.previewLine, null);
 
-  // Total lines flattened for rendering = exactly 4
+  // Flattened lines = the same 4 complete sentences.
   assert.equal(vm.totalLines.length, 4);
+  assert.deepEqual(vm.totalLines, vm.currentLines);
+  assert.equal(vm.totalLines.some((l) => l.text.includes('…')), false);
   assert.equal(vm.pageNumber, 1);
   assert.equal(vm.totalPages, 2);
 });
 
-test('renderPresentationNormal: handles short scripts gracefully by padding empty lines', () => {
+test('renderPresentationNormal: short scripts keep every sentence whole without padding or preview', () => {
   const state: PresentationDisplayState = {
     mode: 'presentation',
-    scriptLines: ['Only one short line.'],
+    scriptLines: ['Only one short sentence.'],
     currentLineIndex: 0,
     connectionStatus: 'disconnected',
     qaOverlay: null,
@@ -82,12 +83,43 @@ test('renderPresentationNormal: handles short scripts gracefully by padding empt
 
   const vm = renderPresentationNormal(state);
   assert.equal(vm.statusDot, '!');
-  assert.equal(vm.currentLines.length, 3);
-  assert.equal(vm.currentLines[0].text, 'Only one short line.');
-  assert.equal(vm.currentLines[1].text, '');
-  assert.equal(vm.currentLines[2].text, '');
+  assert.equal(vm.currentLines.length, 1);
+  assert.equal(vm.currentLines[0].text, 'Only one short sentence.');
   assert.equal(vm.previewLine, null);
-  assert.equal(vm.totalLines.length, 4);
+  assert.equal(vm.totalLines.length, 1);
+  assert.equal(vm.pageNumber, 1);
+  assert.equal(vm.totalPages, 1);
+});
+
+test('renderPresentationNormal: 9 sentences paginate as 4 + 4 + 1 pages (legacy scriptLines state)', () => {
+  const sentences = Array.from({ length: 9 }, (_, i) => `Sentence number ${i + 1} is complete.`);
+  const page1 = renderPresentationNormal({
+    mode: 'presentation',
+    scriptLines: sentences,
+    currentLineIndex: 0,
+    connectionStatus: 'connected',
+  });
+  assert.deepEqual(page1.currentLines.map((l) => l.text), sentences.slice(0, 4));
+  assert.equal(page1.pageNumber, 1);
+  assert.equal(page1.totalPages, 3);
+
+  const page2 = renderPresentationNormal({
+    mode: 'presentation',
+    scriptLines: sentences,
+    currentLineIndex: 4,
+    connectionStatus: 'connected',
+  });
+  assert.deepEqual(page2.currentLines.map((l) => l.text), sentences.slice(4, 8));
+  assert.equal(page2.pageNumber, 2);
+
+  const page3 = renderPresentationNormal({
+    mode: 'presentation',
+    scriptLines: sentences,
+    currentLineIndex: 8,
+    connectionStatus: 'connected',
+  });
+  assert.deepEqual(page3.currentLines.map((l) => l.text), [sentences[8]]);
+  assert.equal(page3.pageNumber, 3);
 });
 
 test('renderPresentationQa: full-screen 2+2 — long Korean question on lines 0–1, English answer on lines 2–3', () => {

@@ -114,79 +114,55 @@ function layoutBlock(
 }
 
 /**
- * Pure rendering function for Presentation Normal mode.
- * Layout: exactly 4 lines total.
- * - Sentence-paginated page state (`pageLines`): shows that page verbatim
- *   (3 bright lines + 1 dim preview of the next page, OR 4 bright lines when a
- *   single sentence fills the whole screen with no preview).
- * - Legacy state (`scriptLines` + `currentLineIndex`): 3 current lines + 1 preview.
+ * Pure rendering function for Presentation Normal mode (v0.1.4).
+ *
+ * User rule: a presentation page is EXACTLY 4 complete sentences, shown whole.
+ * - Page 1 = sentences 1–4, page 2 = sentences 5–8, last page = 1–4 left.
+ * - Sentences are never sliced, truncated, pre-wrapped into fixed lines or
+ *   ellipsized here. The Even G2 container and the phone preview wrap them
+ *   natively (the phone preview scrolls when the 4 sentences are taller than
+ *   the 576×288 frame).
+ * - There is no dim preview line anymore: all 4 sentences belong to the page.
+ *
+ * Legacy state (`scriptLines` + `currentLineIndex`, no `pageLines`): the script
+ * lines are treated as complete sentences and paginated 4-per-page the same way.
  */
 export function renderPresentationNormal(
   state: PresentationDisplayState
 ): PresentationNormalViewModel {
   const statusDot = resolveStatusDot(state.connectionStatus);
-  const totalScriptLines = state.scriptLines.length;
+  const perPage = G2_DISPLAY.PRESENTATION_SENTENCES_PER_PAGE;
 
-  let currentLines: DisplayLine[];
-  let previewLine: DisplayLine | null;
+  let sentences: string[];
   let pageNumber: number;
   let totalPages: number;
 
   if (Array.isArray(state.pageLines) && state.pageLines.length > 0) {
-    const visible = state.pageLines.slice(0, MAX_LINES);
-    currentLines = visible.map((text) => ({ text, tone: 'final' as TextTone }));
-    const fullScreenPage = visible.length >= MAX_LINES;
-
-    if (!fullScreenPage) {
-      while (currentLines.length < G2_DISPLAY.PRESENTATION_CURRENT_LINES) {
-        currentLines.push({ text: '', tone: 'final' });
-      }
-    }
-
-    const previewText = fullScreenPage ? '' : (state.previewLine ?? '').trim();
-    previewLine = previewText ? { text: previewText, tone: 'interim' } : null;
-
+    // The page is already a list of complete sentences — show EVERY one of them
+    // intact (no line slicing, no ellipsis).
+    sentences = state.pageLines.map((text) => text.trim()).filter((text) => text.length > 0);
     totalPages = Math.max(1, state.totalPages ?? 1);
     pageNumber = Math.min(totalPages, Math.max(1, state.pageNumber ?? 1));
   } else {
+    const all = state.scriptLines.map((text) => text.trim()).filter((text) => text.length > 0);
+    totalPages = Math.max(1, Math.ceil(all.length / perPage));
     const currentStart = Math.max(0, state.currentLineIndex);
-
-    const currentRaw = state.scriptLines.slice(
-      currentStart,
-      currentStart + G2_DISPLAY.PRESENTATION_CURRENT_LINES
-    );
-
-    currentLines = currentRaw.map((text) => ({
-      text,
-      tone: 'final',
-    }));
-
-    // Pad currentLines up to 3 lines if at the end of a short script
-    while (currentLines.length < G2_DISPLAY.PRESENTATION_CURRENT_LINES) {
-      currentLines.push({ text: '', tone: 'final' });
-    }
-
-    const previewIdx = currentStart + G2_DISPLAY.PRESENTATION_CURRENT_LINES;
-    const previewText = previewIdx < totalScriptLines ? state.scriptLines[previewIdx] : '';
-    previewLine = previewText
-      ? { text: previewText, tone: 'interim' }
-      : null;
-
-    const linesPerPage = G2_DISPLAY.PRESENTATION_CURRENT_LINES;
-    totalPages = Math.max(1, Math.ceil(totalScriptLines / linesPerPage));
-    pageNumber = Math.min(totalPages, Math.floor(currentStart / linesPerPage) + 1);
+    pageNumber = Math.min(totalPages, Math.floor(currentStart / perPage) + 1);
+    const start = (pageNumber - 1) * perPage;
+    sentences = all.slice(start, start + perPage);
   }
 
-  const totalLines: DisplayLine[] = [
-    ...currentLines,
-    previewLine ?? { text: '', tone: 'interim' },
-  ].slice(0, MAX_LINES);
+  const currentLines: DisplayLine[] = sentences.map((text) => ({
+    text,
+    tone: 'final' as TextTone,
+  }));
+  const totalLines: DisplayLine[] = currentLines.slice();
 
   return {
     type: 'presentation-normal',
     statusDot,
     currentLines,
-    previewLine,
+    previewLine: null,
     totalLines,
     pageNumber,
     totalPages,
@@ -252,6 +228,9 @@ export function renderPresentationQa(
     questionLines,
     answerLines,
     totalLines,
+    // Full untruncated text for the hardware containers (native wrapping).
+    questionFullText: questionText,
+    answerFullText: answerText,
   };
 }
 
@@ -367,6 +346,8 @@ export function renderConversation(
       originalLines,
       translationLines,
       totalLines: totalLines.slice(0, MAX_LINES),
+      originalFullText: original,
+      translationFullText: bottomText,
     };
   }
 
@@ -380,6 +361,8 @@ export function renderConversation(
       originalLines: blank.slice(0, 2),
       translationLines: blank.slice(2, 4),
       totalLines: blank,
+      originalFullText: '',
+      translationFullText: '',
     };
   }
 
@@ -397,6 +380,8 @@ export function renderConversation(
       originalLines,
       translationLines: [],
       totalLines: originalLines,
+      originalFullText: original,
+      translationFullText: '',
     };
   }
 
@@ -415,6 +400,8 @@ export function renderConversation(
       originalLines: blankTop,
       translationLines,
       totalLines: all,
+      originalFullText: '',
+      translationFullText: bottomText,
     };
   }
 
@@ -435,6 +422,8 @@ export function renderConversation(
     originalLines,
     translationLines,
     totalLines: rollingLines,
+    originalFullText: original,
+    translationFullText: bottomText,
   };
 }
 

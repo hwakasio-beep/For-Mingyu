@@ -71,7 +71,7 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
       <span style="letter-spacing:0.04em;min-width:0;overflow-wrap:anywhere;">
         ${
           viewModel.type === 'presentation-normal'
-            ? `PRESENTATION · P.${viewModel.pageNumber}/${viewModel.totalPages}`
+            ? `PRESENTATION · P.${viewModel.pageNumber}/${viewModel.totalPages} · ${viewModel.currentLines.filter((line) => line.text.trim().length > 0).length}문장 전체`
             : viewModel.type === 'presentation-qa'
             ? `Q&amp;A OVERLAY · JAVIS`
             : `CONVERSATION · EN ↔ KO`
@@ -84,24 +84,20 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
   let contentHtml = '';
 
   if (viewModel.type === 'presentation-normal') {
-    const currentHtml = viewModel.currentLines
+    // v0.1.4: the page is 1–4 COMPLETE sentences, shown whole. No preview row,
+    // no line slicing, no CSS clipping: when the 4 sentences are taller than
+    // the 576×288 frame the preview scrolls vertically instead of cutting them.
+    const sentenceHtml = viewModel.currentLines
+      .filter((line) => line.text.trim().length > 0)
       .map(
         (line) =>
-          `<div style="${fontDecl(G2_TYPOGRAPHY.presentationCurrentPx)}font-weight:600;line-height:1.24;color:${resolveToneColor(line.tone)};${scaledDecl('min-height', 32)}${LINE_TEXT_STYLE}">${escapeHtml(line.text)}</div>`
+          `<div style="${fontDecl(G2_TYPOGRAPHY.presentationSentencePx)}font-weight:600;line-height:1.32;color:${resolveToneColor(line.tone)};${LINE_TEXT_STYLE}">${escapeHtml(line.text)}</div>`
       )
       .join('');
 
-    const previewText = viewModel.previewLine?.text ?? '';
-    // A full-screen 4-line sentence page has no preview row; omitting it keeps
-    // the 576×288 layout to exactly 4 lines instead of overflowing to 5.
-    const previewHtml = viewModel.previewLine
-      ? `<div style="${fontDecl(G2_TYPOGRAPHY.presentationPreviewPx)}font-weight:400;line-height:1.2;color:${resolveToneColor('interim')};${scaledDecl('min-height', 26)}border-top:1px dashed ${G2_PALETTE.divider};${scaledDecl('padding-top', 4)}${LINE_TEXT_STYLE}">${escapeHtml(previewText)}</div>`
-      : '';
-
     contentHtml = `
-      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;${scaledDecl('padding', 10)}padding-left:0;padding-right:0;">
-        <div style="display:flex;flex-direction:column;${scaledDecl('gap', 6)}">${currentHtml}</div>
-        ${previewHtml}
+      <div style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;${scaledDecl('gap', 6)};${scaledDecl('padding', 8)}padding-left:0;padding-right:0;">
+        ${sentenceHtml}
       </div>
     `;
   } else if (viewModel.type === 'presentation-qa') {
@@ -128,13 +124,13 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
       </div>
     `;
   } else {
-    // Conversation
-    const rollingHtml = viewModel.rollingLines
-      .map(
-        (line) =>
-          `<div style="${fontDecl(G2_TYPOGRAPHY.conversationRollingPx)}line-height:1.24;color:${resolveToneColor(line.tone)};${scaledDecl('min-height', 28)}${LINE_TEXT_STYLE}">${escapeHtml(line.text)}</div>`
-      )
-      .join('');
+    // Conversation — mirrors the G2 v1.0.3 two-container split on the preview:
+    // TOP block = spoken original, BOTTOM bordered block = Korean translation.
+    const lineHtml = (line: DisplayLine): string =>
+      `<div style="${fontDecl(G2_TYPOGRAPHY.conversationRollingPx)}line-height:1.24;color:${resolveToneColor(line.tone)};${scaledDecl('min-height', 28)}${LINE_TEXT_STYLE}">${escapeHtml(line.text)}</div>`;
+
+    const originalHtml = viewModel.originalLines.map((line) => lineHtml(line)).join('');
+    const translationHtml = viewModel.translationLines.map((line) => lineHtml(line)).join('');
 
     const answersHtml = viewModel.answerSlots
       .map(
@@ -152,10 +148,14 @@ export function renderG2DisplayHtml(viewModel: DisplayViewModel): string {
         : '';
 
     contentHtml = `
-      <div style="flex:1;display:flex;flex-direction:column;justify-content:space-between;${scaledDecl('padding', 8)}padding-left:0;padding-right:0;">
+      <div style="flex:1;min-height:0;display:flex;flex-direction:column;justify-content:space-between;${scaledDecl('padding', 6)}padding-left:0;padding-right:0;">
         <div style="display:flex;flex-direction:column;${scaledDecl('gap', 4)}">
-          <div style="${fontDecl(11)}color:${G2_PALETTE.muted};">TRANSCRIPT</div>
-          ${rollingHtml}
+          <div style="${fontDecl(10)}color:${G2_PALETTE.muted};">ORIGINAL</div>
+          <div style="display:flex;flex-direction:column;${scaledDecl('gap', 2)}">${originalHtml}</div>
+          <div style="border:1px solid ${G2_PALETTE.border};${scaledDecl('border-radius', 6)};${scaledDecl('padding', 4)}display:flex;flex-direction:column;${scaledDecl('gap', 2)}">
+            <div style="${fontDecl(10)}color:${G2_PALETTE.muted};">번역 · KOREAN</div>
+            ${translationHtml}
+          </div>
         </div>
         ${suggestionsHtml}
       </div>
